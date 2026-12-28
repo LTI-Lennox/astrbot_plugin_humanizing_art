@@ -3,11 +3,13 @@
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools
+from astrbot.core.agent.message import TextPart
 
 from .core.config_manager import Settings
 from .core.event_handler import add_warning, identify
 from .models.identity import Invalid, Sender
 from .modules.identity.service import IdentityService
+from .modules.memory.service import MemoryService
 from .storage.database import Database
 from .web_api.identity import IdentityAPI
 
@@ -20,6 +22,7 @@ class HumanizingArt(Star):
         super().__init__(context, config)
         self.db = Database(StarTools.get_data_dir(PLUGIN) / "identity.sqlite3")
         self.identity = IdentityService(self.db, Settings.from_config(config), config)
+        self.identity.memory = MemoryService(self.identity, context, self.logger)
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):
@@ -50,8 +53,15 @@ class HumanizingArt(Star):
 
     @filter.on_llm_request()
     async def guard(self, event: AstrMessageEvent, req: ProviderRequest):
-        """仅在昵称或绑定发生冲突时提醒模型。"""
-        add_warning(req, await identify(self.identity, event, self.logger))
+        """注入身份提醒和当前范围内的历史资料。"""
+        identity = await identify(self.identity, event, self.logger)
+        add_warning(req, identity)
+        try:
+            block = await self.identity.memory.process(event, identity)
+            if block:
+                req.extra_user_content_parts.append(TextPart(text=block).mark_as_temp())
+        except Exception as exc:  # noqa: BLE001 - isolate host/provider errors without logging message content
+            self.logger.warning(f"活人术跳过本轮记忆处理 ({type(exc).__name__})")
 
     @filter.command("活人识别")
     async def whoami(self, event: AstrMessageEvent):
@@ -74,7 +84,9 @@ class HumanizingArt(Star):
             uid = event.get_sender_id()
             if not uid:
                 try:
-                    uid = Sender.parse(event.get_platform_id(), "", event.unified_msg_origin).private_umo_uid
+                    uid = Sender.parse(
+                        event.get_platform_id(), "", event.unified_msg_origin
+                    ).private_umo_uid
                 except Invalid:
                     pass
             message = (

@@ -38,6 +38,7 @@ async def identify(service, event, logger):
             event.is_private_chat() and not group_id,
         )
         result = await service.resolve(sender)
+        event.set_extra(IDENTITY_KEY + ".sender", sender)
     except Invalid:
         result = Identity(None, "invalid")
     except (sqlite3.Error, RuntimeError):

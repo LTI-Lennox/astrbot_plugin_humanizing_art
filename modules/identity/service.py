@@ -16,13 +16,16 @@ class IdentityService:
     async def change_setting(self, key, value, expected):
         async with self._settings_lock:
             previous = asdict(self.settings)
-            if not isinstance(key, str) or key not in previous or type(value) is not bool:
+            if not isinstance(key, str) or key not in previous:
                 raise Invalid("设置项或开关值无效")
             if expected != previous:
                 raise Conflict("设置已在其他页面更改，请刷新后重试")
             if self.config is None:
                 raise Invalid("插件配置未加载，请重载活人术")
-            updated = replace(self.settings, **{key: value})
+            try:
+                updated = replace(self.settings, **{key: value})
+            except ValueError as exc:
+                raise Invalid(str(exc)) from exc
             try:
                 saved = await self.config.save_config_async({key: value})
             except Exception:
@@ -38,11 +41,7 @@ class IdentityService:
             return lookup(db, sender, self.settings)
 
         result = await self.db.run(read)
-        if (
-            preview
-            or not self.settings.auto_register
-            or result.match != "unknown"
-        ):
+        if preview or not self.settings.auto_register or result.match != "unknown":
             return result
 
         def create(db):
@@ -68,6 +67,8 @@ class IdentityService:
         if not isinstance(payload, dict):
             raise Invalid("请求应为 JSON 对象")
         action = payload.get("action")
+        if action in ("memory_scopes", "memory_search", "memory_delete"):
+            return await self.memory.action(payload)
         if action == "setting":
             return await self.change_setting(
                 payload.get("key"), payload.get("value"), payload.get("expected")
@@ -95,5 +96,7 @@ class IdentityService:
         if action == "merge":
             return await self.db.run(lambda db: registry.merge(db, payload), write=True)
         if action == "delete":
-            return await self.db.run(lambda db: registry.delete(db, payload), write=True)
+            return await self.db.run(
+                lambda db: registry.delete(db, payload), write=True
+            )
         raise Invalid("未知的身份管理操作")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MemoryPanel from './MemoryPanel.vue'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { NConfigProvider, NModal, NSelect, NSwitch, darkTheme, zhCN } from 'naive-ui'
 import {
@@ -125,7 +126,7 @@ const switches = [
   ['nickname_check', '昵称检测', '与其他手动档案重名时提醒模型'],
   ['nickname_contains', '包含匹配', '也检查昵称中包含的姓名或别名（至少两字）'],
 ] as const
-async function toggle(key: keyof Records['settings'], value: boolean) {
+async function toggle(key: keyof Records['settings'], value: boolean | number | string) {
   if (!data.value || settingBusy.value) return
   settingBusy.value = true
   settingError.value = ''
@@ -134,7 +135,7 @@ async function toggle(key: keyof Records['settings'], value: boolean) {
     const settings = await call<Records['settings']>('setting', { key, value, expected })
     data.value.settings = settings
     result.value = undefined
-    notice.value = '识别设置已保存'
+    notice.value = '设置已保存'
     clearTimeout(timer)
     timer = window.setTimeout(() => (notice.value = ''), 1800)
   } catch (e) {
@@ -322,6 +323,7 @@ async function save() {
         </header>
         <div v-if="error" class="error" role="alert">{{ error }}</div>
         <div v-if="notice" class="toast" role="status"><CircleCheck :size="17" />{{ notice }}</div>
+        <MemoryPanel v-if="data" :settings="data.settings" :busy="settingBusy || loading" :error="settingError" :records="data" @change="toggle" />
         <section class="intro">
           <div>
             <h1>身份档案</h1>
@@ -487,7 +489,7 @@ async function save() {
       <div class="dialog" :class="{ dark }" role="dialog" aria-modal="true" aria-label="删除档案">
         <header><h2>删除档案</h2></header>
         <div class="formbody">
-          <p>删除「{{ toDelete?.name }}」及其绑定和合并记录。此操作无法撤销。</p>
+          <p>删除「{{ toDelete?.name }}」及其全部记忆、绑定和合并记录。此操作无法撤销。</p>
           <p v-if="data?.settings.auto_register">自动建档已开启。下次收到该来源的消息时，可能重新生成档案。</p>
         </div>
         <div v-if="deleteError" role="alert" class="error">{{ deleteError }}</div>

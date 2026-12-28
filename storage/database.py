@@ -5,6 +5,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from ..modules.memory.store import MEMORY_SCHEMA
+
 _SCHEMA = (
     """CREATE TABLE people (
         person_id TEXT PRIMARY KEY,
@@ -60,7 +62,12 @@ class Database:
                     for statement in _SCHEMA:
                         db.execute(statement)
                     db.execute("PRAGMA user_version = 1")
-                elif version != 1:
+                    version = 1
+                if version == 1:
+                    for statement in MEMORY_SCHEMA:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version = 2")
+                elif version != 2:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

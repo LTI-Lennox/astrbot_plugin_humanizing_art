@@ -1,0 +1,178 @@
+import sqlite3
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from astrbot_plugin_humanizing_art.core.config_manager import Settings
+from astrbot_plugin_humanizing_art.core.event_handler import IDENTITY_KEY
+from astrbot_plugin_humanizing_art.models.identity import Identity, Invalid, Sender
+from astrbot_plugin_humanizing_art.modules.identity.service import IdentityService
+from astrbot_plugin_humanizing_art.modules.memory.service import MemoryService
+from astrbot_plugin_humanizing_art.storage.database import _SCHEMA, Database
+
+
+def source(uid="alice", group="", platform="qq"):
+    return Sender.parse(
+        platform,
+        uid,
+        platform + (":GroupMessage:" + group if group else ":FriendMessage:" + uid),
+    )
+
+
+class MemoryTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "memory.sqlite3"
+        legacy = sqlite3.connect(path)
+        for sql in _SCHEMA:
+            legacy.execute(sql)
+        legacy.execute("PRAGMA user_version=1")
+        legacy.execute("INSERT INTO people VALUES('old','旧档案','[]',0,1,0,0)")
+        legacy.commit()
+        legacy.close()
+        self.db = Database(path)
+        await self.db.open()
+        self.addAsyncCleanup(self.db.close)
+        self.ids = IdentityService(
+            self.db, Settings(memory_enabled=True, memory_group=True)
+        )
+        self.context = Mock()
+        self.memory = MemoryService(self.ids, self.context, Mock())
+        self.ids.memory = self.memory
+        self.binding = {"platform": "qq", "uid": "alice"}
+        await self.ids.action(
+            {
+                "action": "save",
+                "person_id": "alice",
+                "name": "甲",
+                "bindings": [self.binding],
+            }
+        )
+
+    async def send(self, text, sender=None, persona="A", identity=None):
+        sender = sender or source()
+        extra = {IDENTITY_KEY + ".sender": sender, "_trace_persona_id": persona}
+        event = SimpleNamespace(
+            message_str=text, get_extra=extra.get, set_extra=extra.__setitem__
+        )
+        prompt = "base"
+        who = identity or await self.ids.resolve(sender)
+        for _ in range(2):
+            prompt += await self.memory.process(event, who) or ""
+        return prompt
+
+    async def preview(self, **kw):
+        payload = {
+            "action": "memory_search",
+            "person_id": "alice",
+            "room": "",
+            "persona": "A",
+        }
+        return await self.ids.action({**payload, **kw})
+
+    async def test_upgrade_persistence_and_default_off(self):
+        self.assertEqual(await self.ids.canonical("old"), "old")
+        self.ids.settings = Settings()
+        await self.send("我喜欢茶")
+        self.assertFalse((await self.preview())["items"])
+        self.ids.settings = Settings(memory_enabled=True)
+        await self.send("我喜欢红茶")
+        await self.send("群发", source(group="88"))
+        await self.db.close()
+        await self.db.open()
+        scopes = await self.preview(action="memory_scopes")
+        self.assertEqual(scopes, [{"room": "", "persona": "A", "total": 1}])
+
+    async def test_private_group_speaker_and_persona(self):
+        await self.send("我喜欢私聊秘密")
+        a = source(group="88")
+        self.assertEqual(await self.send("我喜欢群聊秘密", a), "base")
+        self.assertEqual(await self.send("秘密", source(group="99")), "base")
+        self.assertEqual(await self.send("秘密", source("bob", "88")), "base")
+        self.assertEqual(await self.send("秘密", a, "B"), "base")
+        recall = await self.send("秘密", a)
+        self.assertIn("群聊秘密", recall)
+        self.assertNotIn("私聊秘密", recall)
+        self.assertNotIn("群聊秘密", await self.send("秘密"))
+
+    async def test_conflict_and_stale_owner(self):
+        await self.send("不可写", identity=Identity(None, "conflict"))
+        await self.send("不可写", source("bob"), identity=Identity("alice", "account"))
+        self.assertFalse((await self.preview())["items"])
+
+    async def test_merge_unbind_and_cascade(self):
+        b = source("other", platform="web")
+        key = (await self.ids.resolve(b)).person_id
+        await self.send("我喜欢乌龙茶", b)
+        await self.ids.action(
+            {
+                "action": "merge",
+                "source": key,
+                "target": "alice",
+                "source_revision": 1,
+                "target_revision": 1,
+            }
+        )
+        self.assertIn("乌龙茶", await self.send("我喜欢什么"))
+        self.assertEqual(len((await self.preview(person_id=key))["items"]), 2)
+        await self.ids.action(
+            {
+                "action": "save",
+                "person_id": "alice",
+                "revision": 2,
+                "name": "甲",
+                "bindings": [self.binding],
+            }
+        )
+        self.assertEqual(await self.send("乌龙茶", b), "base")
+        await self.ids.action({"action": "delete", "person_id": "alice", "revision": 3})
+        for table in (
+            "graph_nodes",
+            "graph_edges",
+            "livingmemory_memories_fts",
+            "documents",
+        ):
+            self.assertEqual(
+                await self.db.run(
+                    lambda db, t=table: db.execute(
+                        "SELECT count(*) FROM " + t
+                    ).fetchone()[0]
+                ),
+                int(table in ("documents", "livingmemory_memories_fts")),
+            )
+
+    async def test_profile_updates_time_and_delete(self):
+        await self.send("我喜欢橙汁，我今天很开心")
+        await self.send("我不喜欢橙汁，我现在很难过")
+        rows = await self.preview(query="橙汁")
+        self.assertEqual(len(rows["items"]), 1)
+        self.assertEqual({f["value"] for f in rows["profile"]}, {"橙汁", "难过"})
+        self.assertFalse((await self.preview(end=1))["items"])
+        doc = rows["items"][0]["id"]
+        with self.assertRaises(Invalid):
+            await self.preview(action="memory_delete", id=doc, persona="B")
+        await self.preview(action="memory_delete", id=doc)
+        self.assertIn("开心", str((await self.preview())["profile"]))
+
+    async def test_dense_hybrid_and_fallback(self):
+        self.ids.settings = Settings(memory_enabled=True, memory_provider="test")
+        model = self.context.get_provider_by_id.return_value
+        model.get_embedding = AsyncMock(return_value=[3, 4])
+        await self.send("猫咪在阳台")
+        self.assertIn("猫咪在阳台", await self.send("宠物在哪里"))
+        self.assertTrue((await self.preview(query="阳台"))["vector"])
+        model.get_embedding.side_effect = RuntimeError()
+        self.assertIn("猫咪在阳台", await self.send("阳台"))
+        self.assertFalse((await self.preview(query="阳台"))["vector"])
+
+    async def test_validation(self):
+        for value in (False, 0, 21, "2"):
+            with self.assertRaises(ValueError):
+                Settings(memory_limit=value)
+        with self.assertRaises(Invalid):
+            await self.preview(start=5, end=3)

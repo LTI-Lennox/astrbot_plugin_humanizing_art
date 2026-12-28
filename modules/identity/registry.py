@@ -130,6 +130,7 @@ def merge(db, payload):
     # Keep old IDs resolvable without a chain, including after repeated merges.
     db.execute("UPDATE redirects SET person_id=? WHERE person_id=?", (target, source))
     db.execute("INSERT INTO redirects VALUES(?,?)", (source, target))
+    db.execute("UPDATE documents SET person_id=? WHERE person_id=?", (target, source))
     db.execute("DELETE FROM people WHERE person_id=?", (source,))
     return {"person_id": target}
 

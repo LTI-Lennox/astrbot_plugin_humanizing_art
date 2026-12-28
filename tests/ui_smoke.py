@@ -24,7 +24,7 @@ window.addEventListener('message',async event=>{
 """
 
 
-async def check_page(post, plugin_dir, bridge):
+async def check_page(post, plugin_dir, bridge, seed):
     async with async_playwright() as pw:
         options = {"headless": True}
         if os.environ.get("HA_BROWSER"):
@@ -84,11 +84,21 @@ async def check_page(post, plugin_dir, bridge):
 
             await expect(frame.get_by_text("还没有身份档案")).to_be_visible()
             await capture("empty")
+
             async def toggle(label, checked):
                 switch = frame.get_by_role("switch", name=label)
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
+            await frame.locator(".memory summary").click()
+            await toggle("长期记忆", "true")
+            await toggle("群聊记忆", "true")
+            await toggle("群聊记忆", "false")
+            await toggle("长期记忆", "false")
+            await frame.locator(".memory input[type=number]").fill("6")
+            await click("保存条数")
+            await expect(frame.get_by_role("button", name="保存条数")).to_be_disabled()
+            await frame.locator(".memory summary").click()
             await toggle("自动建档", "false")
             await toggle("自动建档", "true")
             await toggle("昵称检测", "false")
@@ -97,6 +107,32 @@ async def check_page(post, plugin_dir, bridge):
             await toggle("包含匹配", "true")
             await toggle("包含匹配", "false")
             await create("林溪", "lin", "qq", "10001")
+            await frame.locator(".memory summary").click()
+            await toggle("长期记忆", "true")
+            await seed()
+            await frame.locator(".memory .n-base-selection").first.click()
+            await (
+                frame.get_by_text("林溪 · lin", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
+            await frame.locator(".memory input[placeholder^='留空查看']").fill("柠檬茶")
+            await click("检索记忆")
+            await expect(frame.locator(".memory article")).to_contain_text(
+                "我喜欢柠檬茶"
+            )
+            for width in (390, 320, 1230):
+                await page.set_viewport_size({"width": width, "height": 810})
+                assert await frame.locator("body").evaluate(
+                    "el=>el.scrollWidth<=innerWidth"
+                ), width
+            await click("删除记录")
+            await click("确认永久删除")
+            await expect(frame.locator(".memory .results")).to_contain_text(
+                "本次返回 0 条"
+            )
+            await toggle("长期记忆", "false")
+            await frame.locator(".memory summary").click()
             await create("小溪", "lin2", "web", "abc")
             await click("编辑 林溪")
             await dialog.get_by_placeholder("多个别名用逗号分隔").fill("小林，溪溪")
@@ -110,7 +146,11 @@ async def check_page(post, plugin_dir, bridge):
             await expect(frame.get_by_text("别名 · 小林、溪溪")).to_be_visible()
             await click("合并 小溪")
             await dialog.locator(".n-base-selection").click()
-            await frame.get_by_text("林溪 · lin", exact=True).last.click()
+            await (
+                frame.get_by_text("林溪 · lin", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
             await dialog.get_by_role("checkbox").check()
             await click("确认合并", dialog)
             await expect(dialog).to_have_count(0)
@@ -173,7 +213,7 @@ async def check_page(post, plugin_dir, bridge):
             await expect(frame.locator(".result")).to_contain_text("lin")
             assert not errors, errors
             print(
-                "PASS: browser CRUD, combined binding, merge, search, preview, unbind, responsive and dark mode"
+                "PASS: browser memory settings, search, delete, CRUD, combined binding, merge, search, preview, unbind, responsive and dark mode"
             )
         except Exception:
             print("Browser errors:", errors)

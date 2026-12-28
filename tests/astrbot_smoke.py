@@ -108,7 +108,13 @@ async def run(host, archive=None, browser=False):
         if browser:
             from ui_smoke import check_page
 
-            await check_page(post, plugin_dir, PluginPageService(mgr).bridge_file)
+            async def seed():
+                e = event("qq", "10001", "林溪")
+                e.message_str = "我喜欢柠檬茶"
+                e.set_extra("_trace_persona_id", "测试人格")
+                await plugin.guard(e, ProviderRequest())
+
+            await check_page(post, plugin_dir, PluginPageService(mgr).bridge_file, seed)
         result = await post(
             {
                 "action": "save",
@@ -150,6 +156,38 @@ async def run(host, archive=None, browser=False):
             replies = [r async for r in plugin.whoami(e)]
             assert "test-person" in replies[0].chain[0].text
 
+        current = (await post({"action": "list"}))["settings"]
+        enabled = await post(
+            {
+                "action": "setting",
+                "key": "memory_enabled",
+                "value": True,
+                "expected": current,
+            }
+        )
+        assert enabled["memory_enabled"]
+        for platform, uid, text in [
+            ("qqA", "123", "我喜欢红茶"),
+            ("webchat", "hello", "红茶"),
+        ]:
+            e = event(platform, uid, "云朵")
+            e.message_str = text
+            e.set_extra("_trace_persona_id", "tester")
+            req = ProviderRequest(system_prompt="base")
+            await plugin.guard(e, req)
+        assert "我喜欢红茶" in req.extra_user_content_parts[-1].text
+        assert req.system_prompt == "base"
+        preview = await post(
+            {
+                "action": "memory_search",
+                "person_id": "test-person",
+                "persona": "tester",
+                "room": "",
+                "query": "红茶",
+            }
+        )
+        assert len(preview["items"]) == 2, preview
+        print("PASS: cross-platform scoped memory and dashboard search")
         spoof = event("qqA", "456", "云朵", "group")
         req = ProviderRequest(system_prompt="base")
         await plugin.guard(spoof, req)
@@ -162,7 +200,12 @@ async def run(host, archive=None, browser=False):
         replies = [r async for r in plugin.whoami(spoof)]
         assert "456" not in replies[0].chain[0].text
         current = (await post({"action": "list"}))["settings"]
-        edit = {"action": "setting", "key": "auto_register", "value": False, "expected": current}
+        edit = {
+            "action": "setting",
+            "key": "auto_register",
+            "value": False,
+            "expected": current,
+        }
         assert (await post({**edit, "value": "false"}))["status"] == "error"
         assert (await post(edit))["auto_register"] is False
         assert (await post(edit))["status"] == "error"

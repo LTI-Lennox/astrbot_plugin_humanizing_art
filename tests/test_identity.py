@@ -68,11 +68,22 @@ class IdentityTests(IsolatedAsyncioTestCase):
         self.assertNotIn("Bob", json.dumps(await self.all()))
         group = await self.ids.resolve(sender(group="1"))
         self.assertNotEqual(group.person_id, a.person_id)
-        self.assertNotEqual((await self.ids.resolve(sender("456", group="1"))).person_id, group.person_id)
-        self.assertEqual((await self.ids.resolve(sender(group="1"))).person_id, group.person_id)
+        self.assertNotEqual(
+            (await self.ids.resolve(sender("456", group="1"))).person_id,
+            group.person_id,
+        )
+        self.assertEqual(
+            (await self.ids.resolve(sender(group="1"))).person_id, group.person_id
+        )
         profiles = {p["person_id"]: p for p in await self.all()}
-        self.assertEqual(profiles[a.person_id]["bindings"], [{"platform": "q", "uid": "", "umo": "q:FriendMessage:123"}])
-        self.assertEqual(profiles[group.person_id]["bindings"], [{"platform": "q", "uid": "123", "umo": "q:GroupMessage:1"}])
+        self.assertEqual(
+            profiles[a.person_id]["bindings"],
+            [{"platform": "q", "uid": "", "umo": "q:FriendMessage:123"}],
+        )
+        self.assertEqual(
+            profiles[group.person_id]["bindings"],
+            [{"platform": "q", "uid": "123", "umo": "q:GroupMessage:1"}],
+        )
 
     async def test_restart_and_unbind(self):
         await self.add("p1", account(), account("456"))
@@ -222,10 +233,15 @@ class IdentityTests(IsolatedAsyncioTestCase):
     async def test_delete_clears_bindings_and_redirects(self):
         await self.add("source", account("123"))
         await self.add("target", account("456"))
-        await self.ids.action({
-            "action": "merge", "source": "source", "target": "target",
-            "source_revision": 1, "target_revision": 1,
-        })
+        await self.ids.action(
+            {
+                "action": "merge",
+                "source": "source",
+                "target": "target",
+                "source_revision": 1,
+                "target_revision": 1,
+            }
+        )
         payload = {"action": "delete", "person_id": "target", "revision": 1}
         with self.assertRaises(Conflict):
             await self.ids.action(payload)

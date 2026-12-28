@@ -16,5 +16,25 @@
     "type": "bool",
     "default": false,
     "hint": "开启昵称检测时，对至少两个字符的受保护名称额外进行包含匹配。短名称可能引起误报。"
+  },
+  "memory_enabled": {
+    "description": "启用长期记忆（保存触发模型的用户文本）",
+    "type": "bool",
+    "default": false
+  },
+  "memory_group": {
+    "description": "允许记录与召回群聊（按群和发言人隔离）",
+    "type": "bool",
+    "default": false
+  },
+  "memory_limit": {
+    "description": "每轮召回条数（1–20）",
+    "type": "int",
+    "default": 5
+  },
+  "memory_provider": {
+    "description": "嵌入模型提供商 ID，留空仅本地检索",
+    "type": "string",
+    "default": ""
   }
 }
