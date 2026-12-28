@@ -13,6 +13,7 @@ from ...models.identity import (
     validate_id,
 )
 from ..memory.soul_state import merge_states
+from ..schedule.store import merge_plans
 from .bindings import parse_bindings, replace_bindings
 
 
@@ -132,6 +133,7 @@ def merge(db, payload):
     db.execute("UPDATE redirects SET person_id=? WHERE person_id=?", (target, source))
     db.execute("INSERT INTO redirects VALUES(?,?)", (source, target))
     merge_states(db, source, target)
+    merge_plans(db, source, target)
     db.execute("UPDATE documents SET person_id=? WHERE person_id=?", (target, source))
     db.execute("DELETE FROM people WHERE person_id=?", (source,))
     return {"person_id": target}

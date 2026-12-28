@@ -12,6 +12,7 @@ GETTERS = {
     "llm": "get_all_providers",
 }
 SETTING_KINDS = {
+    "schedule_provider": "llm",
     "soul_provider": "llm",
     "soul_fallbacks": "llm",
     "memory_provider": "embedding",

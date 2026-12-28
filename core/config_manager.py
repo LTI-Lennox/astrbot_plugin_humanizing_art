@@ -1,4 +1,5 @@
 from dataclasses import MISSING, dataclass, field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 SOUL_RANGES = {
     "soul_cooldown": (0, 3600),
@@ -25,6 +26,13 @@ class Settings:
     auto_register: bool = True
     nickname_check: bool = True
     nickname_contains: bool = False
+
+    schedule_enabled: bool = False
+    schedule_timezone: str = "Asia/Shanghai"
+    schedule_region: str = "CN"
+    schedule_provider: str = ""
+    schedule_history: int = 3
+    schedule_context: bool = True
 
     soul_enabled: bool = False
     soul_group_mode: str = "host"
@@ -64,6 +72,14 @@ class Settings:
             )
             if type(getattr(self, key)) is not type(default):
                 raise ValueError(f"{key} 类型无效")
+        if not 0 <= self.schedule_history <= 7:
+            raise ValueError("日程参考天数应在 0 至 7 之间")
+        if self.schedule_region not in ("", "CN", "HK", "TW", "JP", "SG", "US", "GB"):
+            raise ValueError("请选择支持的节日地区")
+        try:
+            ZoneInfo(self.schedule_timezone)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("请填写有效的 IANA 时区") from exc
         if self.soul_group_mode not in ("host", "smart", "direct", "silent"):
             raise ValueError("未知群聊策略")
         for key, (minimum, maximum) in SOUL_RANGES.items():
@@ -78,6 +94,7 @@ class Settings:
         if not 1 <= self.memory_limit <= 20:
             raise ValueError("召回条数应为 1 到 20")
         for value in (
+            self.schedule_provider,
             self.soul_provider,
             *self.soul_fallbacks,
             self.memory_provider,

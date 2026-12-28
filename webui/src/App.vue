@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SchedulePanel from './SchedulePanel.vue'
 import SoulPanel from './SoulPanel.vue'
 import MemoryPanel from './MemoryPanel.vue'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
@@ -10,6 +11,7 @@ import {
   Fingerprint,
   Brain,
   Heart,
+  CalendarDays,
   UserRound,
   UsersRound,
   Link2,
@@ -41,6 +43,7 @@ const modules = [
   { id: 'identity', label: '身份识别', icon: ShieldCheck },
   { id: 'memory', label: '长期记忆', icon: Brain },
   { id: 'soul', label: '魂', icon: Heart },
+  { id: 'schedule', label: '日程', icon: CalendarDays },
 ] as const
 type Module = (typeof modules)[number]['id']
 const activeModule = ref<Module>()
@@ -390,6 +393,11 @@ async function save() {
             @page="refresh"
           />
           <p v-else-if="!error" role="status" class="empty">正在读取记忆设置…</p>
+        </section>
+        <section v-else-if="activeModule === 'schedule'">
+          <div class="intro"><h1>日程</h1></div>
+          <SchedulePanel v-if="data" :settings="data.settings"
+            :busy="settingBusy || loading" :error="settingError" @change="toggle" />
         </section>
         <section v-else-if="activeModule === 'soul'">
           <div class="intro"><h1>魂</h1></div>

@@ -90,6 +90,13 @@ async def check_page(post, plugin_dir, bridge, seed):
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
+            await click("日程")
+            await toggle("启用日程", "true")
+            await page.reload()
+            await expect(
+                frame.get_by_role("heading", name="日程", exact=True)
+            ).to_be_visible()
+            await toggle("启用日程", "false")
             await click("魂")
             await toggle("启用魂模块", "true")
             await frame.locator(".soul .n-base-selection").first.click()

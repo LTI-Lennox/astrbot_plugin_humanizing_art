@@ -1,1 +1,1 @@
-"""日程模块预留入口，第一阶段不注册运行时行为。"""
+"""Persona schedules and daily outfits."""

@@ -1,1 +1,2 @@
-# Phase 1 uses the Python standard library and the AstrBot host API only.
+holidays>=0.60,<1
+tzdata>=2025.1

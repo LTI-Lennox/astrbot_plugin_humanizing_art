@@ -79,6 +79,8 @@ class IdentityService:
             "memory_models",
         ):
             return await self.memory.action(payload)
+        if action == "schedule_list":
+            return await self.schedule.listing(payload)
         if action == "soul_states":
             return await self.soul.states(payload)
         if action == "setting":

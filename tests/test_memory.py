@@ -1,10 +1,12 @@
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from astrbot_plugin_humanizing_art.core.config_manager import Settings
@@ -12,6 +14,7 @@ from astrbot_plugin_humanizing_art.core.event_handler import IDENTITY_KEY
 from astrbot_plugin_humanizing_art.models.identity import Identity, Invalid, Sender
 from astrbot_plugin_humanizing_art.modules.identity.service import IdentityService
 from astrbot_plugin_humanizing_art.modules.memory.service import MemoryService
+from astrbot_plugin_humanizing_art.modules.schedule.service import ScheduleService
 from astrbot_plugin_humanizing_art.modules.soul.service import (
     SoulService,
     local_decision,
@@ -335,6 +338,69 @@ class MemoryTests(IsolatedAsyncioTestCase):
             local_decision("接着上次", old, True, 2000), (True, "平静", "共鸣")
         )
         self.assertFalse(local_decision("接着上次", old, False, 2000)[0])
+
+    async def test_schedule_reuse_rollover_and_scope(self):
+        self.ids.settings = Settings(schedule_enabled=True)
+        plan = ScheduleService(self.ids, self.context, Mock())
+        self.context.persona_manager.get_persona_v3_by_id.return_value = {
+            "prompt": "温和"
+        }
+        zone = ZoneInfo("Asia/Shanghai")
+
+        async def turn(day, hour, persona="A", sender=None):
+            sender = sender or source()
+            identity = await self.ids.resolve(sender)
+            extra = {IDENTITY_KEY + ".sender": sender, "_trace_persona_id": persona}
+            event = SimpleNamespace(
+                get_extra=extra.get, set_extra=extra.__setitem__, message_str="你好"
+            )
+            req = SimpleNamespace(contexts=[], system_prompt="base")
+            with patch(
+                "astrbot_plugin_humanizing_art.modules.schedule.service.datetime"
+            ) as clock:
+                clock.now.return_value = datetime(2026, 10, day, hour, tzinfo=zone)
+                await plan.process(event, req, identity, None)
+            return req.system_prompt
+
+        self.assertIn("国庆", await turn(1, 9))
+        await self.db.close()
+        await self.db.open()
+        self.assertIn("家居服", await turn(1, 23))
+        self.assertEqual((await plan.listing({}))["total"], 1)
+        await turn(2, 9)
+        await turn(1, 9, "B")
+        await turn(1, 9, sender=source(group="room"))
+        self.assertEqual((await plan.listing({}))["total"], 4)
+        await self.ids.action({"action": "delete", "person_id": "alice", "revision": 1})
+        self.assertEqual((await plan.listing({}))["total"], 0)
+
+    async def test_schedule_model_validation_and_fallback(self):
+        schedule = ScheduleService(self.ids, self.context, Mock())
+        provider = Mock()
+        provider.meta.return_value = SimpleNamespace(id="planner")
+        self.context.get_all_providers.return_value = [provider]
+        provider.text_chat = AsyncMock(
+            return_value=SimpleNamespace(
+                completion_text='{"outfit":"蓝衣","slots":[{"start":"00:00","activity":"休息"},{"start":"19:00","activity":"读书","outfit":"外套"}]}'
+            )
+        )
+        settings = Settings(schedule_provider="planner")
+        now = datetime(2026, 10, 1, 19, tzinfo=ZoneInfo("Asia/Shanghai"))
+        result = await schedule.generate(
+            settings, now, "A", "温和", {"当前发言": "喜欢阅读"}, []
+        )
+        self.assertEqual(result["source"], "模型")
+        self.assertEqual(result["slots"][0]["outfit"], "蓝衣")
+        prompt = provider.text_chat.call_args.kwargs["prompt"]
+        for expected in ("温和", "喜欢阅读", "国庆"):
+            self.assertIn(expected, prompt)
+        provider.text_chat.return_value.completion_text = (
+            '{"outfit":"蓝衣","slots":[{"start":"09:00","activity":"散步"}]}'
+        )
+        self.assertEqual(
+            (await schedule.generate(settings, now, "A", "", {}, []))["source"],
+            "本地规则",
+        )
 
     async def test_validation(self):
         for value in (False, 0, 21, "2"):

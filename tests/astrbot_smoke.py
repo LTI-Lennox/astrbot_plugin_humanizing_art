@@ -276,6 +276,22 @@ async def run(host, archive=None, browser=False):
             )
             assert not (await turn("私聊继续"))[0]
         print("PASS: soul persona isolation, continuity and group hook cancellation")
+        current = await post(
+            {
+                "action": "setting",
+                "key": "schedule_enabled",
+                "value": True,
+                "expected": current,
+            }
+        )
+        assert current["schedule_enabled"]
+        ctx.persona_manager = SimpleNamespace(
+            get_persona_v3_by_id=lambda key: {"prompt": "温和"}
+        )
+        assert "[活人术·日程]" in (await turn("今天好吗"))[1]
+        assert "[活人术·日程]" in (await turn("今天如何"))[1]
+        assert (await post({"action": "schedule_list"}))["total"] == 1
+        print("PASS: schedule prompt and persisted daily plan")
         edit = {
             "action": "setting",
             "key": "auto_register",

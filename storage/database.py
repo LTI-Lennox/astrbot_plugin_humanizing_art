@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..modules.memory.soul_state import SOUL_SCHEMA
 from ..modules.memory.store import MEMORY_SCHEMA
+from ..modules.schedule.store import SCHEDULE_SCHEMA
 
 _SCHEMA = (
     """CREATE TABLE people (
@@ -101,7 +102,22 @@ class Database:
                         "UPDATE soul_states SET last_reply=updated WHERE decision='回复'"
                     )
                     db.execute("PRAGMA user_version = 5")
-                elif version != 5:
+                    version = 5
+                if version == 5:
+                    db.execute(SCHEDULE_SCHEMA)
+                    db.execute(
+                        "ALTER TABLE dashboard_preferences RENAME TO old_preferences"
+                    )
+                    db.execute("""CREATE TABLE dashboard_preferences (
+                        username TEXT PRIMARY KEY,
+                        page TEXT NOT NULL CHECK(page IN ('identity','memory','soul','schedule'))
+                    )""")
+                    db.execute(
+                        "INSERT INTO dashboard_preferences SELECT * FROM old_preferences"
+                    )
+                    db.execute("DROP TABLE old_preferences")
+                    db.execute("PRAGMA user_version = 6")
+                elif version != 6:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

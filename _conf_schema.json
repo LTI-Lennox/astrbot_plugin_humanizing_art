@@ -190,5 +190,46 @@
     "type": "string",
     "default": "",
     "hint": "附加到宿主当前人格的回复指导"
+  },
+  "schedule_enabled": {
+    "description": "启用日程模块",
+    "type": "bool",
+    "default": false
+  },
+  "schedule_timezone": {
+    "description": "日程时区",
+    "type": "string",
+    "default": "Asia/Shanghai"
+  },
+  "schedule_region": {
+    "description": "节日地区",
+    "type": "string",
+    "options": [
+      "",
+      "CN",
+      "HK",
+      "TW",
+      "JP",
+      "SG",
+      "US",
+      "GB"
+    ],
+    "default": "CN"
+  },
+  "schedule_provider": {
+    "description": "日程生成模型",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "schedule_history": {
+    "description": "历史参考天数",
+    "type": "int",
+    "default": 3
+  },
+  "schedule_context": {
+    "description": "参考当前会话及可见记忆",
+    "type": "bool",
+    "default": true
   }
 }

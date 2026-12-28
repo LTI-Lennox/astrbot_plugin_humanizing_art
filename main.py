@@ -10,6 +10,7 @@ from .core.event_handler import add_warning, identify
 from .models.identity import Invalid, Sender
 from .modules.identity.service import IdentityService
 from .modules.memory.service import MemoryService
+from .modules.schedule.service import ScheduleService
 from .modules.soul.service import SoulService
 from .storage.database import Database
 from .web_api.identity import IdentityAPI
@@ -25,6 +26,7 @@ class HumanizingArt(Star):
         self.identity = IdentityService(self.db, Settings.from_config(config), config)
         self.identity.memory = MemoryService(self.identity, context, self.logger)
         self.identity.soul = SoulService(self.identity, context, self.logger)
+        self.identity.schedule = ScheduleService(self.identity, context, self.logger)
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):
@@ -70,6 +72,12 @@ class HumanizingArt(Star):
             await self.identity.soul.process(event, req, identity, block)
         except Exception as exc:  # noqa: BLE001 - keep host response available
             self.logger.warning(f"活人术跳过本轮魂模块 ({type(exc).__name__})")
+
+        if not event.is_stopped() and self.identity.settings.schedule_enabled:
+            try:
+                await self.identity.schedule.process(event, req, identity, block)
+            except Exception as exc:  # noqa: BLE001 - schedule is optional context
+                self.logger.warning(f"活人术跳过本轮日程 ({type(exc).__name__})")
 
     @filter.command("活人识别")
     async def whoami(self, event: AstrMessageEvent):
