@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { release } from './release'
 import CreationPanel from './CreationPanel.vue'
 import AppearancePlanner from './AppearancePlanner.vue'
 import AppearancePanel from './AppearancePanel.vue'
@@ -355,7 +356,14 @@ async function save() {
       <main>
         <header>
           <div class="brand">
-            <span class="logo"><Fingerprint :size="25" /></span>活人术
+            <span class="logo"><Fingerprint :size="25" /></span>
+            <div class="brand-info">
+              <span>活人术</span>
+              <div class="release-info" aria-label="版本和更新时间">
+                <span>v{{ release.version }}</span>
+                <time :datetime="release.updated">更新于 {{ release.updated }}</time>
+              </div>
+            </div>
           </div>
           <div class="actions">
             <button
