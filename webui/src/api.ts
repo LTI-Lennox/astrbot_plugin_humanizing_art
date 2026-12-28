@@ -17,7 +17,7 @@ export type Records = {
   size: number
   settings: { auto_register: boolean; nickname_check: boolean; nickname_contains: boolean }
 }
-export type Match = { person_id: string | null; match: string; warning: string }
+export type Match = { person_id: string | null; match: string; warning: string; uid?: string }
 type Context = { isDark?: boolean }
 interface Bridge {
   ready(): Promise<Context>

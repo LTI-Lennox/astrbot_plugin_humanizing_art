@@ -40,7 +40,6 @@ class IdentityService:
         result = await self.db.run(read)
         if (
             preview
-            or not sender.uid
             or not self.settings.auto_register
             or result.match != "unknown"
         ):
@@ -49,10 +48,10 @@ class IdentityService:
         def create(db):
             # Another event or a dashboard edit may have bound the account.
             current = read(db)
-            if current.match != "unknown":
+            if current.match != "unknown" or not self.settings.auto_register:
                 return current
             return replace(
-                current, person_id=registry.register_account(db, sender), match="auto"
+                current, person_id=registry.register_origin(db, sender), match="auto"
             )
 
         return await self.db.run(create, write=True)
@@ -81,7 +80,10 @@ class IdentityService:
                 umo,
                 payload.get("nickname", ""),
             )
-            return asdict(await self.resolve(sender, preview=True))
+            return {
+                **asdict(await self.resolve(sender, preview=True)),
+                "uid": sender.uid or sender.private_umo_uid,
+            }
         if action == "list":
             return await self.list_profiles(
                 payload.get("query", ""),
@@ -92,4 +94,6 @@ class IdentityService:
             return await self.db.run(lambda db: registry.save(db, payload), write=True)
         if action == "merge":
             return await self.db.run(lambda db: registry.merge(db, payload), write=True)
+        if action == "delete":
+            return await self.db.run(lambda db: registry.delete(db, payload), write=True)
         raise Invalid("未知的身份管理操作")

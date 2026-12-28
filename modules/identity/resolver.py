@@ -19,7 +19,8 @@ def lookup(db, sender: Sender, settings) -> Identity:
         ).fetchone()
         if row:
             if row["automatic"]:
-                fallback = row["person_id"]
+                if fallback is None:
+                    fallback = row["person_id"]
             else:
                 owners.setdefault(row["person_id"], method)
     if len(owners) > 1:

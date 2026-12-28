@@ -31,7 +31,7 @@ def _assert_revision(db, key, revision):
     return row
 
 
-def register_account(db, sender):
+def register_origin(db, sender):
     key = "p_" + uuid4().hex
     now = int(time.time())
     # A platform nickname is untrusted and must never become a protected alias.
@@ -40,10 +40,18 @@ def register_account(db, sender):
         (key, "未命名 · " + key[2:10], now, now),
     )
     db.execute(
-        "INSERT INTO bindings VALUES(?,?,'',?)",
-        (sender.platform, sender.uid, key),
+        "INSERT INTO bindings VALUES(?,?,?,?)",
+        (sender.platform, "" if sender.private else sender.uid, sender.umo, key),
     )
     return key
+
+
+def delete(db, payload):
+    key = validate_id(payload.get("person_id"))
+    _assert_revision(db, key, payload.get("revision"))
+    db.execute("DELETE FROM redirects WHERE person_id=?", (key,))
+    db.execute("DELETE FROM people WHERE person_id=?", (key,))
+    return {"person_id": key}
 
 
 def _profile(db, row):

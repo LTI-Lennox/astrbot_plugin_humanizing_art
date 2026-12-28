@@ -66,9 +66,13 @@ class IdentityTests(IsolatedAsyncioTestCase):
         self.assertEqual(len({a.person_id, b.person_id, c.person_id}), 3)
         self.assertFalse(c.warning)
         self.assertNotIn("Bob", json.dumps(await self.all()))
-        self.assertEqual(
-            (await self.ids.resolve(sender(group="1"))).person_id, a.person_id
-        )
+        group = await self.ids.resolve(sender(group="1"))
+        self.assertNotEqual(group.person_id, a.person_id)
+        self.assertNotEqual((await self.ids.resolve(sender("456", group="1"))).person_id, group.person_id)
+        self.assertEqual((await self.ids.resolve(sender(group="1"))).person_id, group.person_id)
+        profiles = {p["person_id"]: p for p in await self.all()}
+        self.assertEqual(profiles[a.person_id]["bindings"], [{"platform": "q", "uid": "", "umo": "q:FriendMessage:123"}])
+        self.assertEqual(profiles[group.person_id]["bindings"], [{"platform": "q", "uid": "123", "umo": "q:GroupMessage:1"}])
 
     async def test_restart_and_unbind(self):
         await self.add("p1", account(), account("456"))
@@ -99,13 +103,14 @@ class IdentityTests(IsolatedAsyncioTestCase):
             (await self.ids.resolve(sender(group="g"))).person_id, a.person_id
         )
 
-    async def test_private_origin_without_uid_requires_explicit_binding(self):
+    async def test_private_origin_without_uid(self):
         private = Sender.parse("chat", "", "chat:FriendMessage:session")
-        self.assertIsNone((await self.ids.resolve(private)).person_id)
+        preview = await self.ids.action({"action": "preview", "umo": private.umo})
+        self.assertEqual(preview["uid"], "session")
         self.assertEqual(await self.all(), [])
-        await self.add("a", {"umo": private.umo})
-        self.assertEqual((await self.ids.resolve(private)).match, "origin")
-        self.assertEqual((await self.ids.resolve(private)).person_id, "a")
+        auto = await self.ids.resolve(private)
+        self.assertIsNotNone(auto.person_id)
+        self.assertEqual((await self.ids.resolve(private)).person_id, auto.person_id)
         with self.assertRaises(Invalid):
             Sender.parse("chat", "", "chat:GroupMessage:g")
 
@@ -213,6 +218,23 @@ class IdentityTests(IsolatedAsyncioTestCase):
         self.assertEqual((await self.all())[0]["aliases"], ["Alice"])
         with self.assertRaises(Conflict):
             await self.add("Alice")
+
+    async def test_delete_clears_bindings_and_redirects(self):
+        await self.add("source", account("123"))
+        await self.add("target", account("456"))
+        await self.ids.action({
+            "action": "merge", "source": "source", "target": "target",
+            "source_revision": 1, "target_revision": 1,
+        })
+        payload = {"action": "delete", "person_id": "target", "revision": 1}
+        with self.assertRaises(Conflict):
+            await self.ids.action(payload)
+        await self.ids.action({**payload, "revision": 2})
+        self.assertEqual(await self.all(), [])
+        self.assertIsNone(await self.ids.canonical("source"))
+        self.assertIsNone(await self.ids.canonical("target"))
+        self.assertIsNone((await self.ids.resolve(sender(), preview=True)).person_id)
+        self.assertEqual((await self.ids.resolve(sender())).match, "auto")
 
     async def test_stale_merge_keeps_both(self):
         await self.add("a", account())

@@ -269,6 +269,10 @@ label small {
   font-size: 12px;
   margin-top: 3px;
 }
+.dialog .danger {
+  color: var(--bad);
+  background: var(--pink);
+}
 .setting .n-switch {
   flex-shrink: 0;
 }

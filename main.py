@@ -6,6 +6,7 @@ from astrbot.api.star import Context, Star, StarTools
 
 from .core.config_manager import Settings
 from .core.event_handler import add_warning, identify
+from .models.identity import Invalid, Sender
 from .modules.identity.service import IdentityService
 from .storage.database import Database
 from .web_api.identity import IdentityAPI
@@ -70,9 +71,15 @@ class HumanizingArt(Star):
                 "unknown": "未绑定",
                 "unavailable": "识别暂不可用",
             }.get(identity.match, "无有效来源")
+            uid = event.get_sender_id()
+            if not uid:
+                try:
+                    uid = Sender.parse(event.get_platform_id(), "", event.unified_msg_origin).private_umo_uid
+                except Invalid:
+                    pass
             message = (
                 f"平台实例：{event.get_platform_id()}\n"
-                f"发送者 UID：{event.get_sender_id()}\n"
+                f"发送者 UID：{uid or '—'}\n"
                 f"会话 UMO：{event.unified_msg_origin}\n"
                 f"身份 ID：{identity.person_id or '—'}\n识别方式：{status}"
             )

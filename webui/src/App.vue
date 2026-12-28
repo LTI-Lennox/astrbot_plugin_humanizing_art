@@ -121,7 +121,7 @@ async function preview() {
 const settingBusy = ref(false)
 const settingError = ref('')
 const switches = [
-  ['auto_register', '自动建档', '为首次发言的账号建立独立档案'],
+  ['auto_register', '自动建档', '按私聊 UMO 或群聊 UMO 与 UID 建档'],
   ['nickname_check', '昵称检测', '与其他手动档案重名时提醒模型'],
   ['nickname_contains', '包含匹配', '也检查昵称中包含的姓名或别名（至少两字）'],
 ] as const
@@ -142,6 +142,31 @@ async function toggle(key: keyof Records['settings'], value: boolean) {
     await refresh(data.value.page)
   } finally {
     settingBusy.value = false
+  }
+}
+
+const toDelete = ref<Person>()
+const deleteBusy = ref(false)
+const deleteError = ref('')
+function confirmDelete(person: Person) {
+  deleteError.value = ''
+  toDelete.value = person
+}
+async function deletePerson() {
+  const person = toDelete.value
+  if (!person || deleteBusy.value) return
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await call('delete', { person_id: person.person_id, revision: person.revision })
+    toDelete.value = undefined
+    result.value = undefined
+    await refresh(data.value?.page)
+  } catch (e) {
+    deleteError.value = message(e)
+    await refresh(data.value?.page)
+  } finally {
+    deleteBusy.value = false
   }
 }
 
@@ -364,6 +389,9 @@ async function save() {
                   <button @click="edit(p, true)" :aria-label="'合并 ' + p.name" title="合并到其他档案">
                     <GitMerge :size="16" /><span>合并</span>
                   </button>
+                  <button @click="confirmDelete(p)" :aria-label="'删除 ' + p.name" title="删除档案">
+                    <Trash2 :size="16" /><span>删除</span>
+                  </button>
                 </div>
               </article>
               <footer v-if="data.count > data.size">
@@ -431,6 +459,7 @@ async function save() {
               <div v-if="result" class="result" role="status">
                 <b>{{ modes[result.match] }}</b>
                 <div>{{ result.person_id }}</div>
+                <div v-if="result.uid && !test.uid">从 UMO 解析的 UID · {{ result.uid }}</div>
                 <span v-if="result.warning === 'exact'">昵称与其他档案重名</span>
                 <span v-if="result.warning === 'contains'">昵称含其他档案名称</span>
               </div>
@@ -454,6 +483,22 @@ async function save() {
         </div>
       </main>
     </div>
+    <n-modal :show="!!toDelete" :mask-closable="false" :close-on-esc="false">
+      <div class="dialog" :class="{ dark }" role="dialog" aria-modal="true" aria-label="删除档案">
+        <header><h2>删除档案</h2></header>
+        <div class="formbody">
+          <p>删除「{{ toDelete?.name }}」及其绑定和合并记录。此操作无法撤销。</p>
+          <p v-if="data?.settings.auto_register">自动建档已开启。下次收到该来源的消息时，可能重新生成档案。</p>
+        </div>
+        <div v-if="deleteError" role="alert" class="error">{{ deleteError }}</div>
+        <footer>
+          <button :disabled="deleteBusy" @click="toDelete = undefined">取消</button>
+          <button class="danger" :disabled="deleteBusy" @click="deletePerson">
+            {{ deleteBusy ? '正在删除…' : '确认删除' }}
+          </button>
+        </footer>
+      </div>
+    </n-modal>
     <n-modal v-model:show="modal" :mask-closable="false" :close-on-esc="!saving">
       <div class="dialog" :class="{ dark }" role="dialog" aria-modal="true" aria-label="身份档案">
         <header>

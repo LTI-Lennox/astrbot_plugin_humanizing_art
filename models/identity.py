@@ -101,11 +101,26 @@ class Sender:
         umo = clean(umo, "UMO", 1024)
         instance, scope = origin_parts(umo)
         is_private = scope == "FriendMessage"
-        # Some private adapters have a stable origin but no sender ID.
-        uid = "" if is_private and uid in (None, "") else uid_value(uid)
+        if is_private and uid in (None, ""):
+            uid = ""
+        else:
+            uid = uid_value(uid)
         if platform != instance or (private is not None and private != is_private):
             raise Invalid("平台、会话类型或 UMO 不一致")
         return cls(platform, uid, umo, str(nickname or "")[:256], is_private)
+
+    @property
+    def private_umo_uid(self) -> str:
+        if not self.private:
+            return ""
+        session = self.umo.split(":", 2)[2]
+        # Composite session IDs do not reliably identify an account.
+        if not re.fullmatch(r"[\w.@+-]{1,256}", session):
+            return ""
+        try:
+            return uid_value(session)
+        except Invalid:
+            return ""
 
 
 @dataclass(frozen=True, slots=True)

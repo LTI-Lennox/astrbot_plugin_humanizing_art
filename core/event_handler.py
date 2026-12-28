@@ -20,6 +20,14 @@ async def identify(service, event, logger):
         if getattr(event, "event_kind", "message") != "message":
             return Identity(None, "ignored")
         uid = event.get_sender_id()
+        group_id = event.get_group_id()
+        if not uid and group_id:
+            separator = {"aiocqhttp": "_", "lark": "%"}.get(event.get_platform_name())
+            if separator:
+                session = event.unified_msg_origin.split(":", 2)[-1]
+                suffix = separator + group_id
+                if session.endswith(suffix):
+                    uid = session.removesuffix(suffix)
         if uid and uid == event.get_self_id():
             return Identity(None, "ignored")
         sender = Sender.parse(
@@ -27,7 +35,7 @@ async def identify(service, event, logger):
             uid,
             event.unified_msg_origin,
             event.get_sender_name(),
-            event.is_private_chat() and not event.get_group_id(),
+            event.is_private_chat() and not group_id,
         )
         result = await service.resolve(sender)
     except Invalid:
