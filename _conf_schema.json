@@ -231,5 +231,38 @@
     "description": "参考当前会话及可见记忆",
     "type": "bool",
     "default": true
+  },
+  "appearance_enabled": {
+    "description": "启用外貌与自拍",
+    "type": "bool",
+    "default": false
+  },
+  "appearance_group": {
+    "description": "允许群聊生成自拍",
+    "type": "bool",
+    "default": false
+  },
+  "appearance_tool": {
+    "description": "允许模型调用自拍工具",
+    "type": "bool",
+    "default": false
+  },
+  "appearance_endpoint": {
+    "description": "图片编辑 API 基础地址",
+    "hint": "填写 HTTPS 基础地址，含所需版本路径，如 https://api.openai.com/v1",
+    "type": "string",
+    "default": ""
+  },
+  "appearance_model": {
+    "description": "图片编辑模型",
+    "type": "string",
+    "default": "gpt-image-1"
+  },
+  "appearance_api_key": {
+    "description": "图片 API Key",
+    "hint": "可在外貌页面安全更新",
+    "type": "string",
+    "password": true,
+    "default": ""
   }
 }

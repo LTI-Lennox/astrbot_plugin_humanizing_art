@@ -12,9 +12,15 @@ class IdentityAPI:
         if not request.username:
             return error_response("请登录 AstrBot 管理面板", status_code=403)
         try:
-            if len(await request.body()) > 512 * 1024:
+            size = len(await request.body())
+            if size > 1200 * 1024:
                 return error_response("请求内容过长", status_code=413)
             payload = await request.json()
+            if size > 512 * 1024 and (
+                not isinstance(payload, dict)
+                or payload.get("action") != "appearance_save"
+            ):
+                return error_response("请求内容过长", status_code=413)
             if isinstance(payload, dict) and payload.get("action") == "dashboard_page":
                 result = await self.dashboard_page(request.username, payload)
             else:
@@ -41,7 +47,7 @@ class IdentityAPI:
             )
             return {"page": row["page"] if row else "identity"}
         page = payload["page"]
-        if page not in ("identity", "memory", "soul", "schedule"):
+        if page not in ("identity", "memory", "soul", "schedule", "appearance"):
             raise Invalid("未知的功能页面")
         await self.service.db.run(
             lambda db: db.execute(

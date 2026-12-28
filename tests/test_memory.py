@@ -1,6 +1,8 @@
+import base64
 import sqlite3
 import sys
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -8,10 +10,17 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 from zoneinfo import ZoneInfo
 
+import httpx
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from astrbot_plugin_humanizing_art.core.config_manager import Settings
 from astrbot_plugin_humanizing_art.core.event_handler import IDENTITY_KEY
 from astrbot_plugin_humanizing_art.models.identity import Identity, Invalid, Sender
+from astrbot_plugin_humanizing_art.modules.appearance.service import (
+    AppearanceService,
+    image_edit,
+)
 from astrbot_plugin_humanizing_art.modules.identity.service import IdentityService
 from astrbot_plugin_humanizing_art.modules.memory.service import MemoryService
 from astrbot_plugin_humanizing_art.modules.schedule.service import ScheduleService
@@ -401,6 +410,103 @@ class MemoryTests(IsolatedAsyncioTestCase):
             (await schedule.generate(settings, now, "A", "", {}, []))["source"],
             "本地规则",
         )
+
+    async def test_selfie_selects_persona_reference_and_current_slot(self):
+        self.ids.settings = Settings(
+            appearance_enabled=True,
+            appearance_tool=True,
+            appearance_endpoint="https://images.example/v1",
+        )
+        self.ids.config = {"appearance_api_key": "test-key"}
+        self.ids.schedule = SimpleNamespace(
+            resolve=AsyncMock(
+                return_value={
+                    "当前穿搭": "蓝外套",
+                    "当前虚拟活动": "窗边看书",
+                }
+            )
+        )
+        appearance = AppearanceService(self.ids, self.context)
+        for persona, color in (("", "red"), ("A", "blue"), ("B", "green")):
+            stream = BytesIO()
+            Image.new("RGB", (15, 15), color).save(stream, "PNG")
+            await appearance.action(
+                {
+                    "action": "appearance_save",
+                    "persona": persona,
+                    "revision": 0,
+                    "description": color,
+                    "image": base64.b64encode(stream.getvalue()).decode(),
+                }
+            )
+        identity = await self.ids.resolve(source())
+        for persona, color in (("A", "blue"), ("B", "green"), ("C", "red")):
+            extras = {"_trace_persona_id": persona}
+            event = SimpleNamespace(
+                get_extra=extras.get,
+                set_extra=extras.__setitem__,
+                unified_msg_origin="qq:FriendMessage:alice",
+                is_private_chat=lambda: True,
+            )
+            with patch(
+                "astrbot_plugin_humanizing_art.modules.appearance.service.image_edit",
+                new_callable=AsyncMock,
+                return_value=b"selfie",
+            ) as send:
+                result = await appearance.generate(
+                    event, identity, "窗边自然光", tool=True
+                )
+                self.assertEqual(result, b"selfie")
+                args = send.await_args.args
+                self.assertEqual(args[3], color)
+                self.assertEqual(args[4]["当前穿搭"], "蓝外套")
+                self.assertEqual(args[4]["当前虚拟活动"], "窗边看书")
+                self.assertEqual(args[5], "窗边自然光")
+                self.assertTrue(args[2].startswith(b"\xff\xd8"))
+                with self.assertRaises(Invalid):
+                    await appearance.generate(event, identity, tool=True)
+        self.context.persona_manager.personas_v3 = []
+        refs = await appearance.action({"action": "appearance_list"})
+        self.assertTrue(refs["key_set"])
+        self.assertNotIn("test-key", str(refs))
+
+    async def test_selfie_image_edit_contract(self):
+        picture = BytesIO()
+        Image.new("RGB", (12, 12), "blue").save(picture, "PNG")
+        response = {
+            "data": [{"b64_json": base64.b64encode(picture.getvalue()).decode()}]
+        }
+
+        async def receive(request):
+            self.assertEqual(str(request.url), "https://images.example/v1/images/edits")
+            self.assertEqual(request.headers["authorization"], "Bearer mock-key")
+            payload = await request.aread()
+            for marker in (
+                b'name="image"; filename="reference.jpg"',
+                b"gpt-image-1",
+                "蓝色外套".encode(),
+                "正在散步".encode(),
+            ):
+                self.assertIn(marker, payload)
+            return httpx.Response(200, json=response)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(receive))
+        settings = Settings(appearance_endpoint="https://images.example/v1/")
+        with patch(
+            "astrbot_plugin_humanizing_art.modules.appearance.service.httpx.AsyncClient",
+            return_value=client,
+        ):
+            result = await image_edit(
+                settings,
+                "mock-key",
+                b"reference-data",
+                "",
+                {"当前穿搭": "蓝色外套", "当前虚拟活动": "正在散步"},
+                "",
+            )
+        with Image.open(BytesIO(result)) as photo:
+            self.assertEqual(photo.size, (12, 12))
+            self.assertEqual(photo.format, "JPEG")
 
     async def test_validation(self):
         for value in (False, 0, 21, "2"):

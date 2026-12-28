@@ -90,6 +90,27 @@ async def check_page(post, plugin_dir, bridge, seed):
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
+            await click("外貌")
+            await toggle("启用自拍", "true")
+            from io import BytesIO
+
+            from PIL import Image
+
+            portrait = BytesIO()
+            Image.new("RGB", (12, 12), "blue").save(portrait, "PNG")
+            await frame.get_by_label("上传参考图").set_input_files(
+                {
+                    "name": "portrait.png",
+                    "mimeType": "image/png",
+                    "buffer": portrait.getvalue(),
+                }
+            )
+            await expect(frame.get_by_alt_text("参考形象预览")).to_be_visible()
+            await click("保存参考形象")
+            await expect(frame.get_by_text("参考形象已保存")).to_be_visible()
+            await page.reload()
+            await expect(frame.get_by_alt_text("参考形象预览")).to_be_visible()
+            await toggle("启用自拍", "false")
             await click("日程")
             await toggle("启用日程", "true")
             await page.reload()

@@ -113,7 +113,7 @@ async def run(host, archive=None, browser=False):
             ok, err = await mgr.reload(NAME, load_if_missing=True)
             assert ok, err
         meta = ctx.get_registered_star(NAME)
-        assert meta.initialized and len(meta.star_handler_full_names) == 3
+        assert meta.initialized and len(meta.star_handler_full_names) >= 4
         assert len(ctx.registered_web_apis) == 1
         assert [
             x.name for x in await PluginPageService(mgr).discover_plugin_pages(meta)
@@ -292,6 +292,24 @@ async def run(host, archive=None, browser=False):
         assert "[活人术·日程]" in (await turn("今天如何"))[1]
         assert (await post({"action": "schedule_list"}))["total"] == 1
         print("PASS: schedule prompt and persisted daily plan")
+        from unittest.mock import AsyncMock, patch
+
+        from astrbot.api.message_components import Image as MessageImage
+
+        test_event = event("qqA", "123", "云朵")
+        with patch.object(
+            plugin.identity.appearance,
+            "generate",
+            new_callable=AsyncMock,
+            return_value=b"test-image",
+        ):
+            results = [result async for result in plugin.selfie_command(test_event)]
+            assert isinstance(results[0].chain[0], MessageImage)
+            test_event.send = AsyncMock()
+            result = await plugin.selfie_tool(test_event, "窗边")
+            assert "已经发送" in result
+            assert isinstance(test_event.send.await_args.args[0].chain[0], MessageImage)
+        print("PASS: selfie command and LLM tool deliver an image in the current event")
         edit = {
             "action": "setting",
             "key": "auto_register",

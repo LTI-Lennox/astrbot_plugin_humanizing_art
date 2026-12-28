@@ -1,6 +1,7 @@
 """AstrBot entry point for 活人术."""
 
 from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.message_components import Image
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.agent.message import TextPart
@@ -8,6 +9,7 @@ from astrbot.core.agent.message import TextPart
 from .core.config_manager import Settings
 from .core.event_handler import add_warning, identify
 from .models.identity import Invalid, Sender
+from .modules.appearance.service import AppearanceService
 from .modules.identity.service import IdentityService
 from .modules.memory.service import MemoryService
 from .modules.schedule.service import ScheduleService
@@ -27,6 +29,7 @@ class HumanizingArt(Star):
         self.identity.memory = MemoryService(self.identity, context, self.logger)
         self.identity.soul = SoulService(self.identity, context, self.logger)
         self.identity.schedule = ScheduleService(self.identity, context, self.logger)
+        self.identity.appearance = AppearanceService(self.identity, context)
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):
@@ -78,6 +81,44 @@ class HumanizingArt(Star):
                 await self.identity.schedule.process(event, req, identity, block)
             except Exception as exc:  # noqa: BLE001 - schedule is optional context
                 self.logger.warning(f"活人术跳过本轮日程 ({type(exc).__name__})")
+
+    @filter.command("活人自拍")
+    async def selfie_command(self, event: AstrMessageEvent):
+        """生成当前人格的日程自拍。"""
+        who = await identify(self.identity, event, self.logger)
+        try:
+            picture = await self.identity.appearance.generate(event, who)
+        except Invalid as exc:
+            yield event.plain_result(str(exc))
+        except Exception as exc:  # noqa: BLE001 - do not expose provider bodies or secrets
+            self.logger.warning(f"活人术自拍失败 ({type(exc).__name__})")
+            yield event.plain_result("自拍生成失败，请检查图片编辑接口后重试。")
+        else:
+            yield event.chain_result([Image.fromBytes(picture)])
+
+    @filter.llm_tool(name="humanizing_art_selfie")
+    async def selfie_tool(self, event: AstrMessageEvent, scene: str = ""):
+        """拍一张当前 Bot 人格的自拍，按今天的日程使用服装和场景。仅在对话适合时调用一次。
+
+        Args:
+            scene(string): 可选的自拍构图或氛围，留空使用当前日程。
+        """
+        if event.is_stopped():
+            return "当前会话已停止，未发送自拍。"
+        who = await identify(self.identity, event, self.logger)
+        try:
+            picture = await self.identity.appearance.generate(
+                event, who, scene, tool=True
+            )
+            if event.is_stopped():
+                return "当前会话已停止，未发送自拍。"
+            await event.send(event.chain_result([Image.fromBytes(picture)]))
+        except Invalid as exc:
+            return str(exc)
+        except Exception as exc:  # noqa: BLE001 - do not expose provider details
+            self.logger.warning(f"活人术自拍工具失败 ({type(exc).__name__})")
+            return "自拍生成或发送失败。"
+        return "自拍已经发送到当前会话，无需再次发送图片。"
 
     @filter.command("活人识别")
     async def whoami(self, event: AstrMessageEvent):

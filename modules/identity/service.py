@@ -79,6 +79,14 @@ class IdentityService:
             "memory_models",
         ):
             return await self.memory.action(payload)
+        if action in (
+            "appearance_list",
+            "appearance_get",
+            "appearance_save",
+            "appearance_delete",
+            "appearance_key",
+        ):
+            return await self.appearance.action(payload)
         if action == "schedule_list":
             return await self.schedule.listing(payload)
         if action == "soul_states":

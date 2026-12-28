@@ -1,4 +1,5 @@
 from dataclasses import MISSING, dataclass, field
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 SOUL_RANGES = {
@@ -26,6 +27,12 @@ class Settings:
     auto_register: bool = True
     nickname_check: bool = True
     nickname_contains: bool = False
+
+    appearance_enabled: bool = False
+    appearance_group: bool = False
+    appearance_tool: bool = False
+    appearance_endpoint: str = ""
+    appearance_model: str = "gpt-image-1"
 
     schedule_enabled: bool = False
     schedule_timezone: str = "Asia/Shanghai"
@@ -72,6 +79,26 @@ class Settings:
             )
             if type(getattr(self, key)) is not type(default):
                 raise ValueError(f"{key} 类型无效")
+        endpoint = self.appearance_endpoint
+        if endpoint:
+            url = urlsplit(endpoint)
+            if (
+                len(endpoint) > 512
+                or any(c.isspace() for c in endpoint)
+                or url.scheme != "https"
+                or not url.hostname
+                or url.username is not None
+                or url.password is not None
+                or url.query
+                or url.fragment
+            ):
+                raise ValueError(
+                    "图片接口须为 HTTPS 基础地址，且不能包含凭据或查询参数"
+                )
+        if not 1 <= len(self.appearance_model) <= 128 or any(
+            c.isspace() or ord(c) < 32 for c in self.appearance_model
+        ):
+            raise ValueError("请检查图片模型 ID")
         if not 0 <= self.schedule_history <= 7:
             raise ValueError("日程参考天数应在 0 至 7 之间")
         if self.schedule_region not in ("", "CN", "HK", "TW", "JP", "SG", "US", "GB"):

@@ -5,6 +5,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from ..modules.appearance.store import APPEARANCE_SCHEMA
 from ..modules.memory.soul_state import SOUL_SCHEMA
 from ..modules.memory.store import MEMORY_SCHEMA
 from ..modules.schedule.store import SCHEDULE_SCHEMA
@@ -117,7 +118,22 @@ class Database:
                     )
                     db.execute("DROP TABLE old_preferences")
                     db.execute("PRAGMA user_version = 6")
-                elif version != 6:
+                    version = 6
+                if version == 6:
+                    db.execute(APPEARANCE_SCHEMA)
+                    db.execute(
+                        "ALTER TABLE dashboard_preferences RENAME TO old_preferences"
+                    )
+                    db.execute("""CREATE TABLE dashboard_preferences (
+                        username TEXT PRIMARY KEY,
+                        page TEXT NOT NULL CHECK(page IN ('identity','memory','soul','schedule','appearance'))
+                    )""")
+                    db.execute(
+                        "INSERT INTO dashboard_preferences SELECT * FROM old_preferences"
+                    )
+                    db.execute("DROP TABLE old_preferences")
+                    db.execute("PRAGMA user_version = 7")
+                elif version != 7:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:
