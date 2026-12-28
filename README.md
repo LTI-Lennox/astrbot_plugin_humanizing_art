@@ -59,3 +59,26 @@
 **备份与恢复**　先停用插件，完整复制上述数据目录。恢复时停用插件并备份当前目录，再放回同版本的数据目录并重新启用。不要在数据库工作时覆盖文件。
 
 详见 [架构与验证说明](docs/architecture.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## 参考项目与致谢
+
+感谢以下项目的作者和贡献者分享设计与实现。活人术 v0.1.0 可独立运行，无需安装这些插件。
+
+### 第一阶段
+
+| 参考项目 | 仓库维护者 | 活人术中的应用 |
+| --- | --- | --- |
+| [Angel Heart · 天使之心](https://github.com/kawayiYokami/astrbot_plugin_angel_heart) | kawayiYokami | 参考项目分层方式，将消息处理、身份逻辑、管理接口和前端页面分开维护。 |
+| [Maskoff · 识人术](https://github.com/Yue-bin/astrbot_plugin_maskoff) | Yue-bin | 参考昵称与账号的核对机制。昵称与其他档案重名时提醒模型，避免仅凭昵称认人。 |
+
+### 后续模块的设计参考
+
+以下功能仍在规划中。群聊回复决策也将参考天使之心的前台、秘书和助理分工。
+
+| 参考项目 | 仓库维护者 | 计划参考的功能 |
+| --- | --- | --- |
+| [LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory) | lxfight-s-Astrbot-Plugins | 统一长期记忆引擎、关键词与向量混合检索、知识图谱和记忆整理。 |
+| [Angel Memory · 天使之魂](https://github.com/kawayiYokami/astrbot_plugin_angel_memory) | kawayiYokami | 用户画像、知识库检索、认知整理和情绪变化。 |
+| [Angel Eye · 天使之眼](https://github.com/kawayiYokami/astrbot_plugin_angel_eye) | kawayiYokami | 让模型按时间、发言人和关键词查询群聊记录。 |
+| [Gitee AI Image](https://github.com/muyouzhi6/astrbot_plugin_gitee_aiimg) | muyouzhi6 | 按人格设置参考形象，结合当日穿搭生成自拍，并在后台生成图片和视频。 |
+| [Life Scheduler](https://github.com/muyouzhi6/astrbot_plugin_life_scheduler) | muyouzhi6 | 根据节日、历史日程和近期对话安排每日活动与穿搭，将当前状态注入系统提示词。 |
