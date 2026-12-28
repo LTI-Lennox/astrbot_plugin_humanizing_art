@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
-import { NConfigProvider, NModal, NSelect, darkTheme, zhCN } from 'naive-ui'
+import { NConfigProvider, NModal, NSelect, NSwitch, darkTheme, zhCN } from 'naive-ui'
 import {
   Plus,
   Search,
@@ -115,6 +115,33 @@ async function preview() {
     testError.value = message(e)
   } finally {
     testing.value = false
+  }
+}
+
+const settingBusy = ref(false)
+const settingError = ref('')
+const switches = [
+  ['auto_register', '自动建档', '为首次发言的账号建立独立档案'],
+  ['nickname_check', '昵称检测', '与其他手动档案重名时提醒模型'],
+  ['nickname_contains', '包含匹配', '也检查昵称中包含的姓名或别名（至少两字）'],
+] as const
+async function toggle(key: keyof Records['settings'], value: boolean) {
+  if (!data.value || settingBusy.value) return
+  settingBusy.value = true
+  settingError.value = ''
+  try {
+    const expected = { ...data.value.settings }
+    const settings = await call<Records['settings']>('setting', { key, value, expected })
+    data.value.settings = settings
+    result.value = undefined
+    notice.value = '识别设置已保存'
+    clearTimeout(timer)
+    timer = window.setTimeout(() => (notice.value = ''), 1800)
+  } catch (e) {
+    settingError.value = message(e)
+    await refresh(data.value.page)
+  } finally {
+    settingBusy.value = false
   }
 }
 
@@ -410,19 +437,18 @@ async function save() {
             </section>
             <section class="panel side" v-if="data">
               <h2><ShieldCheck />识别设置</h2>
-              <div class="setting">
-                自动建档<b>{{ data.settings.auto_register ? '开启' : '关闭' }}</b>
+              <div class="setting" v-for="[key, label, detail] in switches" :key="key">
+                <div>{{ label }}<p>{{ detail }}</p></div>
+                <n-switch
+                  :aria-label="label"
+                  :aria-disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
+                  :value="data.settings[key]"
+                  :disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
+                  @update:value="value => toggle(key, value)"
+                />
               </div>
-              <div class="setting">
-                昵称检测<b>{{
-                  !data.settings.nickname_check
-                    ? '关闭'
-                    : data.settings.nickname_contains
-                      ? '重名与包含'
-                      : '仅重名'
-                }}</b>
-              </div>
-              <p class="hint"><Info :size="15" />在插件配置中调整。只有手动档案的姓名和别名参与保护。</p>
+              <div v-if="settingError" role="alert" class="error">{{ settingError }}</div>
+              <p class="hint"><Info :size="15" />{{ settingBusy ? '正在保存…' : '更改自动保存，对后续消息生效。' }}</p>
             </section>
           </aside>
         </div>

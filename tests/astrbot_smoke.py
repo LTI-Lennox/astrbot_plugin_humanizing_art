@@ -161,8 +161,17 @@ async def run(host, archive=None, browser=False):
         assert spoof.get_extra(NAME + ".identity").person_id != "test-person"
         replies = [r async for r in plugin.whoami(spoof)]
         assert "456" not in replies[0].chain[0].text
+        current = (await post({"action": "list"}))["settings"]
+        edit = {"action": "setting", "key": "auto_register", "value": False, "expected": current}
+        assert (await post({**edit, "value": "false"}))["status"] == "error"
+        assert (await post(edit))["auto_register"] is False
+        assert (await post(edit))["status"] == "error"
+        newcomer = event("qqA", "789", "new")
+        await plugin.observe(newcomer)
+        assert newcomer.get_extra(NAME + ".identity").person_id is None
         ok, err = await mgr.reload(NAME)
         assert ok, err
+        assert (await post({"action": "list"}))["settings"]["auto_register"] is False
         assert len(ctx.registered_web_apis) == 1
         assert (
             await post(

@@ -84,6 +84,18 @@ async def check_page(post, plugin_dir, bridge):
 
             await expect(frame.get_by_text("还没有身份档案")).to_be_visible()
             await capture("empty")
+            async def toggle(label, checked):
+                switch = frame.get_by_role("switch", name=label)
+                await switch.click()
+                await expect(switch).to_have_attribute("aria-checked", checked)
+
+            await toggle("自动建档", "false")
+            await toggle("自动建档", "true")
+            await toggle("昵称检测", "false")
+            await expect(frame.get_by_role("switch", name="包含匹配")).to_be_disabled()
+            await toggle("昵称检测", "true")
+            await toggle("包含匹配", "true")
+            await toggle("包含匹配", "false")
             await create("林溪", "lin", "qq", "10001")
             await create("小溪", "lin2", "web", "abc")
             await click("编辑 林溪")

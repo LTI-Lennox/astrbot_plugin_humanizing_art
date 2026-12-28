@@ -18,7 +18,7 @@ class HumanizingArt(Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context, config)
         self.db = Database(StarTools.get_data_dir(PLUGIN) / "identity.sqlite3")
-        self.identity = IdentityService(self.db, Settings.from_config(config))
+        self.identity = IdentityService(self.db, Settings.from_config(config), config)
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):

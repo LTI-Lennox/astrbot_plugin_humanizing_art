@@ -1,6 +1,6 @@
 # 活人术 · AstrBot 身份识别
 
-`astrbot_plugin_humanizing_art` · v0.1.0 · 第一阶段
+`astrbot_plugin_humanizing_art` · v0.1.1 · 第一阶段
 
 将同一人的多个平台账号、私聊或指定群内的发言关联到同一个 `person_id`。身份只在活人术内生效。这个版本提供身份识别和昵称提醒，长期记忆、魂、外貌、日程与创作留待后续阶段。
 
@@ -9,7 +9,7 @@
 1. 使用 AstrBot 4.30.4 或更新的 4.x 版本，在插件管理中通过仓库地址 `https://github.com/LTI-Lennox/astrbot_plugin_humanizing_art` 安装，或[下载 ZIP](https://github.com/LTI-Lennox/astrbot_plugin_humanizing_art/archive/refs/heads/main.zip) 后上传。手动安装时，将插件目录放入 `data/plugins/`，确保 `data/plugins/astrbot_plugin_humanizing_art/main.py` 存在。
 2. 在目标会话的配置里启用插件。第一阶段无需额外的 Python 包、模型或外部服务。
 3. 在 AstrBot 的扩展功能或插件视图中打开 **活人术**。管理页面已随包构建，需要从宿主打开。
-4. 在插件原生配置里调整自动建档和昵称检查。配置变更后重载插件。
+4. 在「活人术 → 识别设置」中直接切换自动建档、昵称检测和包含匹配。更改会自动保存，对后续消息生效，无需重载。手机上请向下滚动到识别测试下方。
 
 本插件独立运行，未读取「天使之名」的设置或数据。如果另一个插件代理了消息发送者 ID，活人术只能识别宿主传入的值。建议核对下文命令的返回结果。
 

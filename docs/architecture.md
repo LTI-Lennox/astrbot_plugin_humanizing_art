@@ -1,4 +1,4 @@
-# 活人术 v0.1.0 开发说明
+# 活人术 v0.1.1 开发说明
 
 ## 消息路径
 
@@ -9,7 +9,7 @@
 - `modules/identity/service.py` 统一处理运行时识别、只读预览和管理操作。后续模块可调用 `resolve(sender)` 或读取该事件的身份结果。合并前的历史 ID 通过 `canonical(person_id)` 解析。
 - `modules/identity/registry.py` 管理档案、别名、旧 ID 和分页。自动档案不保护收到的昵称。编辑保存后才成为已确认的手动档案。
 - `storage/database.py` 在线程中串行处理单连接 SQLite 事务。首次建档使用写事务复查归属，跨连接也能防止重复创建。编辑和合并校验修订号，失败整笔回滚。数据库版本高于当前实现时拒绝打开。
-- `web_api/identity.py` 使用宿主扩展 API。页面以 `bridge.apiPost("identity", payload)` 调用 list、preview、save、merge。列表每页 20 份，每份最多 100 条来源、50 个别名。
+- `web_api/identity.py` 使用宿主扩展 API。页面以 `bridge.apiPost("identity", payload)` 调用 list、preview、save、merge、setting。设置通过宿主配置异步保存。列表每页 20 份，每份最多 100 条来源、50 个别名。
 - `webui/` 维护 Vue 前端源码。`pages/dashboard/` 提供预构建页面和前端依赖声明。无需单独的 Web 服务。
 
 只有 person_id 明确有效时才能作为后续的个人记忆索引。群聊、人格和可见范围仍需独立检查。不得使用此 ID 做平台路由、权限判断或直接跨会话共享私聊内容。
@@ -35,8 +35,8 @@ pnpm run build
 
 ```sh
 python scripts/package_plugin.py
-python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.1.0.zip
-python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.1.0.zip --browser
+python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.1.1.zip
+python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.1.1.zip --browser
 ```
 
 集成测试需要 `astrbot==4.30.4`。浏览器测试另需 Playwright 和 Chromium，可通过 `HA_BROWSER` 指定已安装的 Edge 或 Chromium 可执行文件。设置 `HA_SHOTS` 可将浏览器截图保存到指定的现有文件夹。

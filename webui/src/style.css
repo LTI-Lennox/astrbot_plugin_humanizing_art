@@ -265,6 +265,13 @@ label small {
   font-size: 13px;
   margin: 13px 0;
 }
+.setting p {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.setting .n-switch {
+  flex-shrink: 0;
+}
 .setting b {
   font-weight: 500;
   color: var(--primary);

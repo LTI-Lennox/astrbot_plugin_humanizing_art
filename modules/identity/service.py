@@ -1,14 +1,37 @@
+import asyncio
 from dataclasses import asdict, replace
 
-from ...models.identity import Invalid, Sender, validate_id
+from ...models.identity import Conflict, Invalid, Sender, validate_id
 from . import registry
 from .resolver import lookup
 
 
 class IdentityService:
-    def __init__(self, db, settings):
+    def __init__(self, db, settings, config=None):
         self.db = db
         self.settings = settings
+        self.config = config
+        self._settings_lock = asyncio.Lock()
+
+    async def change_setting(self, key, value, expected):
+        async with self._settings_lock:
+            previous = asdict(self.settings)
+            if not isinstance(key, str) or key not in previous or type(value) is not bool:
+                raise Invalid("设置项或开关值无效")
+            if expected != previous:
+                raise Conflict("设置已在其他页面更改，请刷新后重试")
+            if self.config is None:
+                raise Invalid("插件配置未加载，请重载活人术")
+            updated = replace(self.settings, **{key: value})
+            try:
+                saved = await self.config.save_config_async({key: value})
+            except Exception:
+                self.config[key] = previous[key]
+                raise
+            if not saved:
+                raise Conflict("配置发生变化，请刷新后重试")
+            self.settings = updated
+            return asdict(updated)
 
     async def resolve(self, sender: Sender, *, preview=False):
         def read(db):
@@ -46,6 +69,10 @@ class IdentityService:
         if not isinstance(payload, dict):
             raise Invalid("请求应为 JSON 对象")
         action = payload.get("action")
+        if action == "setting":
+            return await self.change_setting(
+                payload.get("key"), payload.get("value"), payload.get("expected")
+            )
         if action == "preview":
             umo = payload.get("umo")
             sender = Sender.parse(
