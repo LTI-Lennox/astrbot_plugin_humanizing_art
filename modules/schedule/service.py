@@ -3,7 +3,7 @@
 import asyncio
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -105,6 +105,33 @@ class ScheduleService:
         if type(page) is not int or not 1 <= page <= 1000000:
             raise Invalid("请检查页码")
         query = clean(payload.get("query", ""), "搜索条件", 256, optional=True)
+        if payload.get("action") == "schedule_calendar":
+            month, day = payload.get("month"), payload.get("day")
+            try:
+                if month is not None and (
+                    not isinstance(month, str)
+                    or not re.fullmatch(r"\d{4}-\d{2}", month)
+                ):
+                    raise ValueError
+                if day is not None and (
+                    not isinstance(day, str)
+                    or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)
+                    or date.fromisoformat(day).isoformat() != day
+                    or day[:7] != month
+                ):
+                    raise ValueError
+                if month is not None:
+                    date.fromisoformat(month + "-01")
+            except ValueError as exc:
+                raise Invalid("请检查日历日期和月份") from exc
+            today = (
+                datetime.now(ZoneInfo(self.identity.settings.schedule_timezone))
+                .date()
+                .isoformat()
+            )
+            return await self.identity.db.run(
+                lambda db: store.month_view(db, today, month, day, page, query)
+            )
         return await self.identity.db.run(lambda db: store.listing(db, page, query))
 
     async def generate(self, settings, now, persona, profile, recent, history):

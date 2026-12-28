@@ -24,7 +24,7 @@ window.addEventListener('message',async event=>{
 """
 
 
-async def check_page(post, plugin_dir, bridge, seed):
+async def check_page(post, plugin_dir, bridge, seed, seed_calendar):
     async with async_playwright() as pw:
         options = {"headless": True}
         if os.environ.get("HA_BROWSER"):
@@ -122,13 +122,37 @@ async def check_page(post, plugin_dir, bridge, seed):
             await page.reload()
             await expect(frame.get_by_alt_text("参考形象预览")).to_be_visible()
             await toggle("启用自拍", "false")
+            await seed_calendar()
             await click("日程")
             await toggle("启用日程", "true")
             await page.reload()
             await expect(
                 frame.get_by_role("heading", name="日程", exact=True)
             ).to_be_visible()
+            await click("最近有日程")
+            await expect(
+                frame.get_by_role("button", name="2026-05-04，1 条日程")
+            ).to_be_visible()
+            await expect(frame.locator(".plan")).to_contain_text("散步")
+            await click("上个月")
+            await expect(
+                frame.get_by_role("button", name="2026-04-03，1 条日程")
+            ).to_be_visible()
+            await expect(frame.locator(".plan")).to_contain_text("逛书店")
+            await click("2026-04-01，0 条日程")
+            await expect(
+                frame.get_by_text("此日期暂无符合条件的日程。")
+            ).to_be_visible()
+            for width in (320, 390, 1230):
+                await page.set_viewport_size({"width": width, "height": 810})
+                assert await frame.locator("body").evaluate(
+                    "el=>el.scrollWidth<=innerWidth"
+                ), width
             await toggle("启用日程", "false")
+            result = await post(
+                {"action": "delete", "person_id": "calendar-fixture", "revision": 1}
+            )
+            assert result["person_id"] == "calendar-fixture"
             await click("魂")
             await toggle("启用魂模块", "true")
             await frame.locator(".soul .n-base-selection").first.click()

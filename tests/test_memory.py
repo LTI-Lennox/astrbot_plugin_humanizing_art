@@ -380,6 +380,28 @@ class MemoryTests(IsolatedAsyncioTestCase):
         await turn(1, 9, "B")
         await turn(1, 9, sender=source(group="room"))
         self.assertEqual((await plan.listing({}))["total"], 4)
+        result = await plan.listing(
+            {
+                "action": "schedule_calendar",
+                "month": "2026-10",
+                "day": "2026-10-01",
+            }
+        )
+        self.assertEqual(result["days"], {"2026-10-01": 3, "2026-10-02": 1})
+        self.assertEqual(result["total"], 3)
+        result = await plan.listing(
+            {
+                "action": "schedule_calendar",
+                "month": "2026-10",
+                "query": "B",
+            }
+        )
+        self.assertEqual(result["days"], {"2026-10-01": 1})
+        self.assertEqual(result["items"][0]["persona"], "B")
+        with self.assertRaises(Invalid):
+            await plan.listing(
+                {"action": "schedule_calendar", "month": "2026-10", "day": "2026-11-01"}
+            )
         await self.ids.action({"action": "delete", "person_id": "alice", "revision": 1})
         self.assertEqual((await plan.listing({}))["total"], 0)
 

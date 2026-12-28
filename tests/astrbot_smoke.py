@@ -137,7 +137,60 @@ async def run(host, archive=None, browser=False):
                 e.set_extra("_trace_persona_id", "测试人格")
                 await plugin.guard(e, ProviderRequest())
 
-            await check_page(post, plugin_dir, PluginPageService(mgr).bridge_file, seed)
+            async def seed_calendar():
+                from data.plugins.astrbot_plugin_humanizing_art.modules.schedule.store import (
+                    write,
+                )
+
+                assert (
+                    await post(
+                        {
+                            "action": "save",
+                            "person_id": "calendar-fixture",
+                            "name": "日程样例",
+                            "bindings": [{"platform": "calendar", "uid": "fixture"}],
+                        }
+                    )
+                )["person_id"] == "calendar-fixture"
+
+                def save_plans(db):
+                    for day, activity in (
+                        ("2026-04-03", "逛书店"),
+                        ("2026-05-04", "散步"),
+                    ):
+                        write(
+                            db,
+                            (
+                                "calendar-fixture",
+                                "测试人格",
+                                "calendar:FriendMessage:fixture",
+                                "Asia/Shanghai",
+                            ),
+                            day,
+                            {
+                                "day": day,
+                                "source": "本地规则",
+                                "holiday": "",
+                                "outfit": "蓝色外套",
+                                "slots": [
+                                    {
+                                        "start": "00:00",
+                                        "activity": activity,
+                                        "outfit": "蓝色外套",
+                                    }
+                                ],
+                            },
+                        )
+
+                await plugin.db.run(save_plans, write=True)
+
+            await check_page(
+                post,
+                plugin_dir,
+                PluginPageService(mgr).bridge_file,
+                seed,
+                seed_calendar,
+            )
         result = await post(
             {
                 "action": "save",

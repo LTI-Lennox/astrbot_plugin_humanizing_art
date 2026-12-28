@@ -47,18 +47,19 @@ def merge_plans(db, source, target):
     )
 
 
-def listing(db, page, query):
-    params = (query, query, query, query)
-    where = """FROM daily_schedules d JOIN people p USING(person_id)
-               WHERE instr(lower(p.name), lower(?))
-                  OR instr(lower(d.persona), lower(?))
-                  OR instr(lower(d.origin), lower(?))
-                  OR instr(d.day, ?)"""
-    total = db.execute("SELECT count(*) " + where, params).fetchone()[0]
+SEARCH = """FROM daily_schedules d JOIN people p USING(person_id)
+    WHERE (instr(lower(p.name), lower(?)) OR instr(lower(d.persona), lower(?))
+        OR instr(lower(d.origin), lower(?)) OR instr(d.day, ?))"""
+
+
+def listing(db, page, query, day=None):
+    criteria = SEARCH + (" AND d.day=?" if day else "")
+    params = (query,) * 4 + ((day,) if day else ())
+    total = db.execute("SELECT count(*) " + criteria, params).fetchone()[0]
     page = min(page, max(1, (total + 9) // 10))
     rows = db.execute(
-        """SELECT p.name,d.person_id,d.persona,d.origin,d.timezone,d.day,d.plan """
-        + where
+        "SELECT p.name,d.person_id,d.persona,d.origin,d.timezone,d.day,d.plan "
+        + criteria
         + " ORDER BY d.day DESC,d.rowid DESC LIMIT 10 OFFSET ?",
         (*params, (page - 1) * 10),
     )
@@ -66,4 +67,37 @@ def listing(db, page, query):
         "items": [{**dict(row), "plan": json.loads(row["plan"])} for row in rows],
         "page": page,
         "total": total,
+    }
+
+
+def month_view(db, today, month, day, page, query):
+    params = (query,) * 4
+    latest = db.execute("SELECT max(d.day) " + SEARCH, params).fetchone()[0]
+    if not month:
+        month = today[:7]
+        if latest and latest[:7] < month:
+            month = latest[:7]
+    days = {
+        row["day"]: row["total"]
+        for row in db.execute(
+            "SELECT d.day,count(*) AS total "
+            + SEARCH
+            + " AND d.day BETWEEN ? AND ? GROUP BY d.day ORDER BY d.day",
+            (*params, month + "-01", month + "-31"),
+        )
+    }
+    if not day:
+        day = (
+            today
+            if today in days
+            else max(days, default=today if today.startswith(month) else month + "-01")
+        )
+    detail = listing(db, page, query, day)
+    return {
+        **detail,
+        "month": month,
+        "day": day,
+        "today": today,
+        "latest": latest,
+        "days": days,
     }
