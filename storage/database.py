@@ -133,7 +133,21 @@ class Database:
                     )
                     db.execute("DROP TABLE old_preferences")
                     db.execute("PRAGMA user_version = 7")
-                elif version != 7:
+                    version = 7
+                if version == 7:
+                    db.execute(
+                        "ALTER TABLE dashboard_preferences RENAME TO old_preferences"
+                    )
+                    db.execute("""CREATE TABLE dashboard_preferences (
+                        username TEXT PRIMARY KEY,
+                        page TEXT NOT NULL CHECK(page IN ('identity','memory','soul','schedule','appearance','creation'))
+                    )""")
+                    db.execute(
+                        "INSERT INTO dashboard_preferences SELECT * FROM old_preferences"
+                    )
+                    db.execute("DROP TABLE old_preferences")
+                    db.execute("PRAGMA user_version = 8")
+                elif version != 8:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

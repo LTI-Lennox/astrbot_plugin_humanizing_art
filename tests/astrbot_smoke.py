@@ -310,6 +310,31 @@ async def run(host, archive=None, browser=False):
             assert "已经发送" in result
             assert isinstance(test_event.send.await_args.args[0].chain[0], MessageImage)
         print("PASS: selfie command and LLM tool deliver an image in the current event")
+        for key, value in (
+            ("creation_enabled", True),
+            ("creation_tools", True),
+            ("creation_image_endpoint", "https://images.example/v1"),
+        ):
+            current = await post(
+                {"action": "setting", "key": key, "value": value, "expected": current}
+            )
+            assert current[key] == value
+        assert (
+            await post({"action": "creation_key", "media": "image", "key": "mock-key"})
+        )["key_set"]
+        with patch(
+            f"data.plugins.{NAME}.modules.creation.service.draw",
+            new_callable=AsyncMock,
+            return_value=b"test-image",
+        ) as fake:
+            assert "已提交" in await plugin.creation_tool(
+                test_event, "sticker", "原创小猫"
+            )
+            await asyncio.gather(*plugin.identity.creation.tasks)
+            assert isinstance(test_event.send.await_args.args[0].chain[0], MessageImage)
+            assert fake.await_args.kwargs["sticker"]
+        assert (await post({"action": "creation_jobs"}))["jobs"][0]["status"] == "完成"
+        print("PASS: background creation tool delivers to the originating event")
         edit = {
             "action": "setting",
             "key": "auto_register",

@@ -1,15 +1,17 @@
 """AstrBot entry point for 活人术."""
 
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Image
+from astrbot.api.message_components import Image, Video
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.agent.message import TextPart
+from astrbot.core.star.filter.command import GreedyStr
 
 from .core.config_manager import Settings
 from .core.event_handler import add_warning, identify
 from .models.identity import Invalid, Sender
 from .modules.appearance.service import AppearanceService
+from .modules.creation.service import KINDS, CreationService
 from .modules.identity.service import IdentityService
 from .modules.memory.service import MemoryService
 from .modules.schedule.service import ScheduleService
@@ -30,6 +32,9 @@ class HumanizingArt(Star):
         self.identity.soul = SoulService(self.identity, context, self.logger)
         self.identity.schedule = ScheduleService(self.identity, context, self.logger)
         self.identity.appearance = AppearanceService(self.identity, context)
+        self.identity.creation = CreationService(
+            self.identity, self.db.path.parent / "creation_tmp", self.logger
+        )
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):
@@ -48,6 +53,7 @@ class HumanizingArt(Star):
         routes[:] = [
             r for r in routes if not (r[0] == ROUTE and r[1] == self.api.handle)
         ]
+        await self.identity.creation.close()
         await self.db.close()
 
     @filter.event_message_type(
@@ -119,6 +125,84 @@ class HumanizingArt(Star):
             self.logger.warning(f"活人术自拍工具失败 ({type(exc).__name__})")
             return "自拍生成或发送失败。"
         return "自拍已经发送到当前会话，无需再次发送图片。"
+
+    def creation_delivery(self, event):
+        async def send(kind, media):
+            item = (
+                Video.fromFileSystem(str(media))
+                if kind == "video"
+                else Image.fromBytes(media)
+            )
+            await event.send(event.chain_result([item]))
+
+        return send
+
+    def start_creation(self, event, kind, prompt, *, tool=False):
+        return self.identity.creation.submit(
+            event, kind, prompt, self.creation_delivery(event), tool=tool
+        )
+
+    def creation_status(self, event, kind, prompt):
+        try:
+            job = self.start_creation(event, kind, prompt)
+            return f"{KINDS[kind]}任务 {job.number} 已提交，完成后发回本会话。"
+        except Invalid as exc:
+            return str(exc)
+
+    @filter.command("活人生图")
+    async def draw_command(self, event: AstrMessageEvent, prompt: GreedyStr):
+        """根据提示词生成图片。"""
+        yield event.plain_result(self.creation_status(event, "image", prompt))
+
+    @filter.command("活人视频")
+    async def film_command(self, event: AstrMessageEvent, prompt: GreedyStr):
+        """根据提示词生成视频。"""
+        yield event.plain_result(self.creation_status(event, "video", prompt))
+
+    @filter.command("活人表情")
+    async def sticker_command(self, event: AstrMessageEvent, prompt: GreedyStr):
+        """生成原创聊天表情包。"""
+        yield event.plain_result(self.creation_status(event, "sticker", prompt))
+
+    @filter.command("活人创作状态")
+    async def creation_progress(self, event: AstrMessageEvent, number: str):
+        """查看在当前会话提交的创作任务。"""
+        try:
+            job = self.identity.creation.find(event, number)
+            percent = f" {job.progress}%" if job.progress is not None else ""
+            suffix = f"。{job.error}" if job.error else ""
+            result = f"{KINDS[job.kind]} {job.number} · {job.status}{percent}{suffix}"
+        except Invalid as exc:
+            result = str(exc)
+        yield event.plain_result(result)
+
+    @filter.command("活人重试")
+    async def creation_retry(self, event: AstrMessageEvent, number: str):
+        """用当前配置重试自己提交的失败任务。"""
+        try:
+            job = self.identity.creation.retry(
+                event, number, self.creation_delivery(event)
+            )
+            result = f"重试任务 {job.number} 已提交，完成后发回本会话。"
+        except Invalid as exc:
+            result = str(exc)
+        yield event.plain_result(result)
+
+    @filter.llm_tool(name="humanizing_art_create")
+    async def creation_tool(self, event: AstrMessageEvent, kind: str, prompt: str):
+        """用原创提示词生成图片、无声视频，或在适合当前对话时绘制原创聊天表情包。结果会发回原会话。
+
+        Args:
+            kind(string): image 图片、video 视频、sticker 表情包。
+            prompt(string): 描述原创主题、场景和画面风格。
+        """
+        if event.is_stopped():
+            return "当前会话已停止。"
+        try:
+            job = self.start_creation(event, kind, prompt, tool=True)
+        except Invalid as exc:
+            return str(exc)
+        return f"创作任务 {job.number} 已提交，完成后发送到本会话。无需再次调用。"
 
     @filter.command("活人识别")
     async def whoami(self, event: AstrMessageEvent):

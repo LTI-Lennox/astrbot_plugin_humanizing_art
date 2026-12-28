@@ -28,6 +28,20 @@ class Settings:
     nickname_check: bool = True
     nickname_contains: bool = False
 
+    creation_enabled: bool = False
+    creation_group: bool = False
+    creation_tools: bool = False
+    creation_image_endpoint: str = ""
+    creation_image_model: str = "gpt-image-1"
+    creation_sticker_model: str = ""
+    creation_image_size: str = "1024x1024"
+    creation_image_quality: str = "auto"
+    creation_video_model: str = "agnes-video-2.5"
+    creation_video_size: str = "720P"
+    creation_video_ratio: str = "16:9"
+    creation_video_seconds: int = 5
+    creation_timeout: int = 300
+
     appearance_enabled: bool = False
     appearance_group: bool = False
     appearance_tool: bool = False
@@ -79,22 +93,9 @@ class Settings:
             )
             if type(getattr(self, key)) is not type(default):
                 raise ValueError(f"{key} 类型无效")
-        endpoint = self.appearance_endpoint
-        if endpoint:
-            url = urlsplit(endpoint)
-            if (
-                len(endpoint) > 512
-                or any(c.isspace() for c in endpoint)
-                or url.scheme != "https"
-                or not url.hostname
-                or url.username is not None
-                or url.password is not None
-                or url.query
-                or url.fragment
-            ):
-                raise ValueError(
-                    "图片接口须为 HTTPS 基础地址，且不能包含凭据或查询参数"
-                )
+        for endpoint in (self.appearance_endpoint, self.creation_image_endpoint):
+            self.validate_media_endpoint(endpoint)
+        self.validate_creation()
         if not 1 <= len(self.appearance_model) <= 128 or any(
             c.isspace() or ord(c) < 32 for c in self.appearance_model
         ):
@@ -144,6 +145,58 @@ class Settings:
             raise ValueError("备用 LLM 最多三个，且不能重复或留空")
         if primary in fallbacks:
             raise ValueError("主 LLM 不能同时作为备用模型")
+
+    @staticmethod
+    def validate_media_endpoint(endpoint):
+        if endpoint:
+            url = urlsplit(endpoint)
+            if (
+                len(endpoint) > 512
+                or any(c.isspace() for c in endpoint)
+                or url.scheme != "https"
+                or not url.hostname
+                or url.username is not None
+                or url.password is not None
+                or url.query
+                or url.fragment
+            ):
+                raise ValueError(
+                    "媒体接口须为 HTTPS 基础地址，且不能包含凭据或查询参数"
+                )
+
+    def validate_creation(self):
+        options = (
+            (self.creation_image_size, ("auto", "1024x1024", "1536x1024", "1024x1536")),
+            (self.creation_image_quality, ("auto", "low", "medium", "high")),
+            (self.creation_video_size, ("720P", "1080P", "2K")),
+            (self.creation_video_ratio, ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")),
+        )
+        if any(value not in choices for value, choices in options):
+            raise ValueError("请选择支持的创作尺寸、质量或画幅")
+        if (
+            not 4 <= self.creation_video_seconds <= 12
+            or not 30 <= self.creation_timeout <= 900
+        ):
+            raise ValueError("视频时长需为 4–12 秒，任务超时需为 30–900 秒")
+        for model in (
+            self.creation_image_model,
+            self.creation_video_model,
+            self.creation_sticker_model,
+        ):
+            if len(model) > 128 or any(c.isspace() or ord(c) < 32 for c in model):
+                raise ValueError("请检查创作模型 ID")
+        if not self.creation_image_model or not self.creation_video_model:
+            raise ValueError("请输入图片和视频模型 ID")
+        if self.creation_video_model not in (
+            "agnes-video-2.5",
+            "agnes-video-2.5-flash",
+        ):
+            raise ValueError("请选择 Agnes 2.5 或 Agnes 2.5 Flash")
+        if (
+            self.creation_video_model == "agnes-video-2.5-flash"
+            and self.creation_video_size != "720P"
+        ):
+            raise ValueError("Agnes Video 2.5 Flash 仅支持 720P")
 
     @classmethod
     def from_config(cls, config):

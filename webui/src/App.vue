@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CreationPanel from './CreationPanel.vue'
 import AppearancePanel from './AppearancePanel.vue'
 import SchedulePanel from './SchedulePanel.vue'
 import SoulPanel from './SoulPanel.vue'
@@ -14,6 +15,7 @@ import {
   Heart,
   CalendarDays,
   Camera,
+  Palette,
   UserRound,
   UsersRound,
   Link2,
@@ -47,6 +49,7 @@ const modules = [
   { id: 'soul', label: '魂', icon: Heart },
   { id: 'schedule', label: '日程', icon: CalendarDays },
   { id: 'appearance', label: '外貌', icon: Camera },
+  { id: 'creation', label: '创作', icon: Palette },
 ] as const
 type Module = (typeof modules)[number]['id']
 const activeModule = ref<Module>()
@@ -396,6 +399,11 @@ async function save() {
             @page="refresh"
           />
           <p v-else-if="!error" role="status" class="empty">正在读取记忆设置…</p>
+        </section>
+        <section v-else-if="activeModule === 'creation'">
+          <div class="intro"><h1>创作</h1></div>
+          <CreationPanel v-if="data" :settings="data.settings"
+            :busy="settingBusy || loading" :error="settingError" @change="toggle" />
         </section>
         <section v-else-if="activeModule === 'appearance'">
           <div class="intro"><h1>外貌</h1></div>

@@ -1,1 +1,1 @@
-"""创作模块预留入口，第一阶段不注册运行时行为。"""
+"""Background generation of images, videos, and stickers."""

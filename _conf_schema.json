@@ -264,5 +264,82 @@
     "type": "string",
     "password": true,
     "default": ""
+  },
+  "creation_enabled": {
+    "description": "启用创作",
+    "type": "bool",
+    "default": false
+  },
+  "creation_group": {
+    "description": "允许群聊创作",
+    "type": "bool",
+    "default": false
+  },
+  "creation_tools": {
+    "description": "允许 LLM 调用创作",
+    "type": "bool",
+    "default": false
+  },
+  "creation_image_endpoint": {
+    "description": "图片 API HTTPS 基础地址",
+    "type": "string",
+    "default": ""
+  },
+  "creation_image_model": {
+    "description": "图片模型",
+    "type": "string",
+    "default": "gpt-image-1"
+  },
+  "creation_sticker_model": {
+    "description": "表情包模型，留空继承图片模型",
+    "type": "string",
+    "default": ""
+  },
+  "creation_image_size": {
+    "description": "图片尺寸",
+    "type": "string",
+    "default": "1024x1024"
+  },
+  "creation_image_quality": {
+    "description": "图片质量",
+    "type": "string",
+    "default": "auto"
+  },
+  "creation_video_model": {
+    "description": "Agnes 视频模型",
+    "type": "string",
+    "default": "agnes-video-2.5"
+  },
+  "creation_video_size": {
+    "description": "Agnes 视频分辨率",
+    "type": "string",
+    "default": "720P"
+  },
+  "creation_video_ratio": {
+    "description": "视频画幅",
+    "type": "string",
+    "default": "16:9"
+  },
+  "creation_video_seconds": {
+    "description": "视频时长",
+    "type": "int",
+    "default": 5
+  },
+  "creation_timeout": {
+    "description": "任务超时（秒）",
+    "type": "int",
+    "default": 300
+  },
+  "creation_image_key": {
+    "description": "创作 image API Key",
+    "type": "string",
+    "password": true,
+    "default": ""
+  },
+  "creation_video_key": {
+    "description": "创作 video API Key",
+    "type": "string",
+    "password": true,
+    "default": ""
   }
 }

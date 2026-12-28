@@ -90,6 +90,17 @@ async def check_page(post, plugin_dir, bridge, seed):
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
+            await click("创作")
+            await toggle("启用创作", "true")
+            await page.reload()
+            await expect(
+                frame.get_by_role("heading", name="创作", exact=True)
+            ).to_be_visible()
+            await expect(
+                frame.get_by_role("switch", name="启用创作")
+            ).to_have_attribute("aria-checked", "true")
+            await expect(frame.get_by_text("暂无创作任务。")).to_be_visible()
+            await toggle("启用创作", "false")
             await click("外貌")
             await toggle("启用自拍", "true")
             from io import BytesIO

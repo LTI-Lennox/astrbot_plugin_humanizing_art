@@ -87,6 +87,8 @@ class IdentityService:
             "appearance_key",
         ):
             return await self.appearance.action(payload)
+        if action in ("creation_jobs", "creation_key"):
+            return await self.creation.action(payload)
         if action == "schedule_list":
             return await self.schedule.listing(payload)
         if action == "soul_states":
