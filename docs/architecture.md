@@ -1,4 +1,4 @@
-# 活人术 v0.2.0 开发说明
+# 活人术 v0.2.2 开发说明
 
 ## 消息路径
 
@@ -9,7 +9,7 @@
 - `modules/identity/service.py` 统一处理运行时识别、只读预览和管理操作。后续模块可调用 `resolve(sender)` 或读取该事件的身份结果。合并前的历史 ID 通过 `canonical(person_id)` 解析。
 - `modules/identity/registry.py` 管理档案、别名、旧 ID 和分页。自动档案不保护收到的昵称。编辑保存后才成为已确认的手动档案。
 - `storage/database.py` 在线程中串行处理单连接 SQLite 事务。首次建档使用写事务复查归属，跨连接也能防止重复创建。编辑和合并校验修订号，失败整笔回滚。数据库版本高于当前实现时拒绝打开。
-- `web_api/identity.py` 使用宿主扩展 API。页面以 `bridge.apiPost("identity", payload)` 调用 list、preview、save、merge、delete、setting、memory_scopes、memory_search、memory_delete。设置通过宿主配置异步保存。列表每页 20 份，每份最多 100 条来源、50 个别名。
+- `web_api/identity.py` 使用宿主扩展 API。页面以 `bridge.apiPost("identity", payload)` 调用 list、preview、save、merge、delete、setting、memory_scopes、memory_list、memory_graph、memory_search、memory_delete。设置通过宿主配置异步保存。列表每页 20 份，每份最多 100 条来源、50 个别名。
 - `webui/` 维护 Vue 前端源码。`pages/dashboard/` 提供预构建页面和前端依赖声明。无需单独的 Web 服务。
 
 只有 person_id 明确有效时才能作为后续的个人记忆索引。群聊、人格和可见范围仍需独立检查。不得使用此 ID 做平台路由、权限判断或直接跨会话共享私聊内容。
@@ -19,7 +19,7 @@
 - `modules/memory/service.py` 在模型请求时读取当前人格和已识别的事件来源。调用嵌入服务后，在事务内重新确认账号归属。先检索再写入，事件标记避免重复记录。召回通过临时 TextPart 进入当轮请求，保留系统提示词的原有权限边界。
 - `modules/memory/store.py` 定义统一文档表 documents 和索引。用 person_id、persona、room 三列限制可见范围，私聊的 room 为空，群聊取完整 UMO。按时间筛选后进行 FTS5 BM25 和可选的归一化向量余弦检索（阈值 0.45），使用 LivingMemory RRF 融合。向量在范围内逐条比较，适合中小规模记录。
 - 图谱以来源文档关联「本人 → 关系 → 对象」。按当前范围最近 256 条关系提取最多 12 项画像，称呼、住址、心情取最近值，同一偏好以较新证据为准。被更新的旧证据保留在时间列表中。删除文档会清理全文索引、关联边和孤立节点。
-- `webui/src/MemoryPanel.vue` 通过管理接口读取档案下的可用人格和会话，查询预览和删除。管理员可访问全部档案，请限制管理权限。
+- `webui/src/MemoryPanel.vue` 通过管理接口读取档案下的可用人格和会话，分页查看和删除记忆、查看图谱关系及证据、测试召回并显示各路线得分。管理员可访问全部档案，请限制管理权限。
 - 当前嵌入的是 LivingMemory 的部分组件，不连接另一个插件数据库。没有自动导入、后台 LLM 反思或全量群聊采集。Bot 自身情绪和人格决策属于后续魂模块。
 
 ## 构建与测试

@@ -67,7 +67,13 @@ class IdentityService:
         if not isinstance(payload, dict):
             raise Invalid("请求应为 JSON 对象")
         action = payload.get("action")
-        if action in ("memory_scopes", "memory_search", "memory_delete"):
+        if action in (
+            "memory_scopes",
+            "memory_search",
+            "memory_delete",
+            "memory_list",
+            "memory_graph",
+        ):
             return await self.memory.action(payload)
         if action == "setting":
             return await self.change_setting(

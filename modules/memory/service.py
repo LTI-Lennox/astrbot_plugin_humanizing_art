@@ -7,7 +7,7 @@ import math
 from ...core.event_handler import IDENTITY_KEY
 from ...models.identity import Invalid, clean, validate_id
 from ..identity.registry import canonical
-from .store import Scope, exchange, search
+from .store import Scope, exchange, graph_page, memory_page, search
 
 MARKER = IDENTITY_KEY + ".memory"
 
@@ -118,8 +118,11 @@ class MemoryService:
                 ):
                     raise Invalid("记录不存在或范围不符")
                 return {"deleted": doc}
-            if action != "memory_search":
-                raise Invalid("未知记忆操作")
+            page = payload.get("page", 1)
+            if type(page) is not int or not 1 <= page <= 1_000_000:
+                raise Invalid("请检查页码")
+            if action == "memory_graph":
+                return graph_page(db, scope, query, page)
             start, end = payload.get("start", 0), payload.get("end", 2**62)
             if (
                 type(start) is not int
@@ -127,7 +130,11 @@ class MemoryService:
                 or not 0 <= start <= end < 2**63
             ):
                 raise Invalid("请检查时间范围")
-            return search(
+            if action == "memory_list":
+                return memory_page(db, scope, query, page, start, end)
+            if action != "memory_search":
+                raise Invalid("未知记忆操作")
+            result = search(
                 db,
                 scope,
                 query,
@@ -137,5 +144,14 @@ class MemoryService:
                 start,
                 end,
             )
+            result["limit"] = settings.memory_limit
+            result["embedding_status"] = (
+                "available"
+                if vector
+                else "unavailable"
+                if settings.memory_enabled and settings.memory_provider and query
+                else "disabled"
+            )
+            return result
 
         return await self.identity.db.run(work, write=action == "memory_delete")

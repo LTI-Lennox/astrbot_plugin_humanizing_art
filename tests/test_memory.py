@@ -170,6 +170,34 @@ class MemoryTests(IsolatedAsyncioTestCase):
         self.assertIn("猫咪在阳台", await self.send("阳台"))
         self.assertFalse((await self.preview(query="阳台"))["vector"])
 
+    async def test_dashboard_pages_are_scoped_and_keep_evidence(self):
+        await self.send("我喜欢柠檬茶")
+        await self.send("我喜欢柠檬茶")
+        await self.send("我喜欢蜂蜜茶", source(group="88"))
+        await self.send("我喜欢玄米茶", persona="B")
+        for _ in range(20):
+            await self.send("普通消息")
+        first = await self.preview(action="memory_list")
+        second = await self.preview(action="memory_list", page=2)
+        self.assertEqual(
+            (first["total"], len(first["items"]), len(second["items"])), (22, 20, 2)
+        )
+        records = await self.preview(action="memory_list", query="柠檬")
+        self.assertEqual(records["total"], 2)
+        graph = await self.preview(action="memory_graph", query="喜欢")
+        self.assertEqual(graph["total"], 1)
+        edge = graph["items"][0]
+        self.assertEqual(
+            (edge["source"], edge["target"], edge["evidence_count"]),
+            ("本人", "柠檬茶", 2),
+        )
+        await self.preview(action="memory_delete", id=edge["latest_id"])
+        edge = (await self.preview(action="memory_graph"))["items"][0]
+        self.assertEqual(edge["evidence_count"], 1)
+        recall = await self.preview(query="柠檬茶")
+        self.assertIsNotNone(recall["items"][0]["bm25"])
+        self.assertIsNone(recall["items"][0]["cosine"])
+
     async def test_validation(self):
         for value in (False, 0, 21, "2"):
             with self.assertRaises(ValueError):

@@ -162,6 +162,57 @@ def profile(db, scope):
     return current[:12], old
 
 
+def memory_page(db, scope, query, page, start, end):
+    where = WHERE + " AND d.created BETWEEN ? AND ?"
+    args = (*scope.args, start, end)
+    if query:
+        where += " AND instr(lower(d.content), lower(?)) > 0"
+        args += (query,)
+    return read_page(
+        db,
+        f"""SELECT d.id,d.content,d.created,d.origin,d.uid,d.vector IS NOT NULL AS indexed
+            FROM documents d WHERE {where} ORDER BY d.created DESC,d.id DESC""",
+        args,
+        page,
+        20,
+    )
+
+
+def graph_page(db, scope, query, page):
+    return read_page(
+        db,
+        f"""WITH links AS (
+            SELECT s.id AS source_id,s.node_value AS source,e.relation_type AS relation,
+                   n.id AS target_id,n.node_value AS target,count(DISTINCT d.id) AS evidence_count,
+                   max(d.id) AS latest_id
+            FROM documents d JOIN graph_edges e ON e.source_memory_id=d.id
+            JOIN graph_nodes s ON s.id=e.source_node_id
+            JOIN graph_nodes n ON n.id=e.target_node_id
+            WHERE {WHERE} AND e.status='active'
+            AND (?='' OR instr(lower(n.node_value || ' ' || e.relation_type),lower(?))>0)
+            GROUP BY s.id,e.relation_type,n.id
+        )
+        SELECT links.*,d.content,d.created,d.origin,d.uid
+        FROM links JOIN documents d ON d.id=links.latest_id
+        ORDER BY links.latest_id DESC,links.source_id,links.relation,links.target_id""",
+        (*scope.args, query, query),
+        page,
+        12,
+    )
+
+
+def read_page(db, sql, args, page, size):
+    total = db.execute(f"SELECT count(*) FROM ({sql})", args).fetchone()[0]
+    page = min(page, max(1, (total + size - 1) // size))
+    rows = db.execute(f"{sql} LIMIT ? OFFSET ?", (*args, size, (page - 1) * size))
+    return {
+        "items": [dict(row) for row in rows],
+        "total": total,
+        "page": page,
+        "size": size,
+    }
+
+
 def search(db, scope, query, limit, provider="", vector=None, start=0, end=2**62):
     clauses = WHERE + " AND d.created BETWEEN ? AND ?"
     args = (*scope.args, start, end)
@@ -213,7 +264,15 @@ def search(db, scope, query, limit, provider="", vector=None, start=0, end=2**62
                 dense.append(hit(metadata, score))
         dense.sort(key=lambda item: -item.score)
     fused = RRFFusion().fuse(lex, dense[: limit * 5], limit)
-    result["items"] = [dict(h.metadata, score=round(h.rrf_score, 6)) for h in fused]
+    result["items"] = [
+        dict(
+            h.metadata,
+            score=round(h.rrf_score, 6),
+            bm25=h.bm25_score,
+            cosine=h.vector_score,
+        )
+        for h in fused
+    ]
     return result
 
 
