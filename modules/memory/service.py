@@ -81,7 +81,12 @@ class MemoryService:
 
     async def action(self, payload):
         action = payload["action"]
-        key = validate_id(payload.get("person_id"))
+        person_id = payload.get("person_id")
+        key = (
+            None
+            if action == "memory_list" and person_id in (None, "")
+            else validate_id(person_id)
+        )
         query = clean(payload.get("query", ""), "关键词", 256, optional=True)
         settings = self.identity.settings
         vector = None
@@ -89,8 +94,8 @@ class MemoryService:
             vector = await self.embedding(settings.memory_provider, query)
 
         def work(db):
-            person = canonical(db, key)
-            if not person:
+            person = canonical(db, key) if key is not None else None
+            if key is not None and not person:
                 raise Invalid("身份不存在，请刷新档案")
             if action == "memory_scopes":
                 return [
@@ -101,11 +106,15 @@ class MemoryService:
                         (person,),
                     )
                 ]
-            scope = Scope(
-                person,
-                clean(payload.get("persona"), "人格", 256),
-                clean(payload.get("room"), "群会话", 1024, optional=True),
-            )
+            scope = None
+            if action != "memory_list" or "persona" in payload or "room" in payload:
+                if not person:
+                    raise Invalid("请先选择发言人")
+                scope = Scope(
+                    person,
+                    clean(payload.get("persona"), "人格", 256),
+                    clean(payload.get("room"), "群会话", 1024, optional=True),
+                )
             if action == "memory_delete":
                 doc = payload.get("id")
                 if (
@@ -131,7 +140,7 @@ class MemoryService:
             ):
                 raise Invalid("请检查时间范围")
             if action == "memory_list":
-                return memory_page(db, scope, query, page, start, end)
+                return memory_page(db, person, scope, query, page, start, end)
             if action != "memory_search":
                 raise Invalid("未知记忆操作")
             result = search(

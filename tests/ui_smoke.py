@@ -126,6 +126,20 @@ async def check_page(post, plugin_dir, bridge, seed):
             await toggle("长期记忆", "true")
             await seed()
             await click("记忆列表")
+            await expect(frame.locator(".memory article")).to_contain_text(
+                "我喜欢柠檬茶"
+            )
+            keyword = frame.get_by_placeholder("搜索记忆正文")
+            await keyword.fill("无匹配词")
+            await click("应用筛选")
+            await expect(frame.locator(".memory .results")).to_contain_text(
+                "共 0 条记忆"
+            )
+            await keyword.fill("")
+            await click("应用筛选")
+            await expect(frame.locator(".memory article")).to_contain_text(
+                "我喜欢柠檬茶"
+            )
             await frame.locator(".memory .n-base-selection").first.click()
             await (
                 frame.get_by_text("林溪 · lin", exact=True)
@@ -136,6 +150,12 @@ async def check_page(post, plugin_dir, bridge, seed):
                 "我喜欢柠檬茶"
             )
             await click("知识图谱")
+            await frame.locator(".memory .n-base-selection").last.click()
+            await (
+                frame.get_by_text("测试人格 · 私聊（1）", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
             await click("柠檬茶")
             await expect(frame.locator(".memory article")).to_contain_text("最近证据")
             await click("召回测试")
@@ -147,6 +167,11 @@ async def check_page(post, plugin_dir, bridge, seed):
             await frame.get_by_text("查看评分", exact=True).click()
             await expect(frame.get_by_text("关键词 BM25", exact=True)).to_be_visible()
             await click("记忆列表")
+            await expect(frame.locator(".memory article")).to_contain_text(
+                "我喜欢柠檬茶"
+            )
+            await click("身份识别")
+            await click("长期记忆")
             await expect(frame.locator(".memory article")).to_contain_text(
                 "我喜欢柠檬茶"
             )

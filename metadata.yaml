@@ -3,7 +3,7 @@ display_name: 活人术
 desc: 独立管理跨平台身份档案，绑定 UID 与会话来源，检测昵称冒用，按身份、人格与会话管理长期记忆。
 author: local
 repo: https://github.com/LTI-Lennox/astrbot_plugin_humanizing_art
-version: 0.2.2
+version: 0.2.3
 astrbot_version: ">=4.30.4,<5"
 views:
   - name: dashboard

@@ -8,6 +8,7 @@ type Settings = Records['settings']
 type Scope = { persona: string; room: string; total: number }
 type Evidence = { content: string; created: number; origin: string; uid: string }
 type Item = Evidence & { id: number; indexed?: number; score?: number; bm25?: number | null; cosine?: number | null }
+type ListedItem = Item & { person_id: string; person_name: string; persona: string; room: string }
 type Relation = Evidence & { source_id: number; source: string; relation: string; target_id: number; target: string; evidence_count: number; latest_id: number }
 type Page<T> = { items: T[]; total: number; page: number; size: number }
 type Recall = { items: Item[]; profile: { id: number; relation: string; value: string }[]; limit: number; embedding_status: 'available' | 'disabled' | 'unavailable' }
@@ -33,12 +34,12 @@ watch(() => props.settings, (settings) => {
 }, { immediate: true })
 const switches = [['memory_enabled', '长期记忆'], ['memory_group', '群聊记忆']] as const
 
-const person = ref<string | null>(null), scopes = ref<Scope[]>([]), index = ref(0)
-const scope = computed(() => scopes.value[index.value])
+const person = ref<string | null>(null), scopes = ref<Scope[]>([]), index = ref<number | null>(null)
+const scope = computed(() => index.value === null ? undefined : scopes.value[index.value])
 const people = computed(() => props.records.profiles.map(p => ({ label: p.name + ' · ' + p.person_id, value: p.person_id })))
 const ranges = computed(() => scopes.value.map((s, i) => ({ label: s.persona + ' · ' + (s.room || '私聊') + '（' + s.total + '）', value: i })))
 const query = ref(''), start = ref(''), end = ref('')
-const list = ref<Page<Item>>(), graph = ref<Page<Relation>>(), recall = ref<Recall>()
+const list = ref<Page<ListedItem>>(), graph = ref<Page<Relation>>(), recall = ref<Recall>()
 const pending = ref<number>(), selected = ref<Relation>()
 const loading = ref(false), scopeLoading = ref(false), error = ref('')
 const page = computed(() => view.value === 'graph' ? graph.value : list.value)
@@ -56,8 +57,9 @@ watch(() => props.records, () => {
   scopeLoading.value = false
   person.value = null
   scopes.value = []
+  index.value = null
 })
-watch([view, scope], () => {
+watch([view, person, scope, () => props.records], () => {
   resultRequest++
   loading.value = false
   list.value = undefined
@@ -67,20 +69,21 @@ watch([view, scope], () => {
   selected.value = undefined
   error.value = ''
   if (view.value === 'list' || view.value === 'graph') void load()
-})
+}, { immediate: true })
 watch(view, () => {
   query.value = ''
   start.value = ''
   end.value = ''
 }, { flush: 'sync' })
 
-async function selectPerson(id: string) {
+async function selectPerson(id: string | null) {
   const request = ++scopeRequest
   person.value = id
   scopes.value = []
-  index.value = 0
-  scopeLoading.value = true
+  index.value = null
+  scopeLoading.value = id !== null
   error.value = ''
+  if (id === null) return
   try {
     const available = await call<Scope[]>('memory_scopes', { person_id: id })
     if (request === scopeRequest) scopes.value = available
@@ -91,11 +94,14 @@ async function selectPerson(id: string) {
   }
 }
 
-async function load(number = 1, deleteId?: number) {
-  if (!scope.value || loading.value || view.value === 'settings') return
+async function load(number = 1, deletedItem?: ListedItem) {
+  if (loading.value || view.value === 'settings' || (view.value !== 'list' && !scope.value)) return
   const request = ++resultRequest
-  const target = { person_id: person.value, persona: scope.value.persona, room: scope.value.room }
   const currentScope = scope.value
+  const target = {
+    ...(person.value ? { person_id: person.value } : {}),
+    ...(currentScope ? { persona: currentScope.persona, room: currentScope.room } : {}),
+  }
   const currentView = view.value
   const filter = { query: query.value, page: number }
   const times = {
@@ -107,13 +113,21 @@ async function load(number = 1, deleteId?: number) {
   loading.value = true
   pending.value = undefined
   try {
-    if (deleteId !== undefined) {
-      await call('memory_delete', { ...target, id: deleteId })
-      currentScope.total--
+    if (deletedItem) {
+      await call('memory_delete', {
+        id: deletedItem.id,
+        person_id: deletedItem.person_id,
+        persona: deletedItem.persona,
+        room: deletedItem.room,
+      })
       if (request !== resultRequest) return
+      if (person.value === deletedItem.person_id) {
+        const affected = scopes.value.find(s => s.persona === deletedItem.persona && s.room === deletedItem.room)
+        if (affected) affected.total--
+      }
     }
     if (currentView === 'list') {
-      const data = await call<Page<Item>>('memory_list', { ...target, ...filter, ...times })
+      const data = await call<Page<ListedItem>>('memory_list', { ...target, ...filter, ...times })
       if (request === resultRequest) list.value = data
     } else if (currentView === 'graph') {
       const data = await call<Page<Relation>>('memory_graph', { ...target, ...filter })
@@ -168,12 +182,12 @@ async function load(number = 1, deleteId?: number) {
         <div class="scope-fields">
           <label>搜索档案<input v-model="personQuery" type="search" placeholder="姓名、别名、身份 ID 或绑定来源"></label>
           <label>发言人
-            <n-select aria-label="发言人" placeholder="选择发言人" :options="people" :value="person"
+            <n-select clearable aria-label="发言人" :placeholder="view === 'list' ? '所有发言人' : '选择发言人'" :options="people" :value="person"
               :disabled="busy || loading || !people.length" @update:value="selectPerson" />
           </label>
           <label>人格和会话
-            <n-select aria-label="人格和会话" :options="ranges" :value="scope ? index : null"
-              :placeholder="person && !scopeLoading ? '该档案暂无记忆' : '选择人格和会话'"
+            <n-select clearable aria-label="人格和会话" :options="ranges" :value="index"
+              :placeholder="view === 'list' ? '所有人格和会话' : '选择人格和会话'"
               :disabled="loading || scopeLoading || !scopes.length" @update:value="value => index = value" />
           </label>
         </div>
@@ -193,23 +207,27 @@ async function load(number = 1, deleteId?: number) {
           </label>
           <label v-if="view !== 'graph'">开始时间<input v-model="start" type="datetime-local" :disabled="loading"></label>
           <label v-if="view !== 'graph'">结束时间<input v-model="end" type="datetime-local" :disabled="loading"></label>
-          <button class="primary" :disabled="!scope || loading || (view === 'recall' && !query)">
+          <button class="primary" :disabled="(view !== 'list' && !scope) || loading || (view === 'recall' && !query)">
             {{ view === 'recall' ? '运行召回测试' : '应用筛选' }}
           </button>
         </form>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <p v-if="scopeLoading || loading" role="status">正在读取…</p>
-        <p v-else-if="!scope && !error">{{ person ? '该档案暂无记忆。' : '请先选择发言人和人格会话。' }}</p>
+        <p v-else-if="view !== 'list' && !scope && !error">
+          {{ person && !scopes.length ? '该档案暂无记忆。' : '请选择发言人及人格和会话。' }}
+        </p>
 
         <div v-if="view === 'list' && list" class="results">
           <p>共 {{ list.total }} 条记忆</p>
           <article v-for="item in list.items" :key="item.id">
+            <small>{{ item.person_name }} · {{ item.person_id }} · {{ item.persona }} · {{ item.room ? '群聊' : '私聊' }}</small>
+            <br>
             <small>#{{ item.id }} · {{ formatDate(item.created) }} · {{ item.origin }} · {{ item.uid }}</small>
             <div class="content">{{ item.content }}</div>
             <button v-if="pending !== item.id" :disabled="loading" @click="pending = item.id"><Trash2 :size="14" />删除记录</button>
             <template v-else>
               <button @click="pending = undefined">取消</button>
-              <button class="danger" @click="load(list.page, item.id)">确认永久删除</button>
+              <button class="danger" @click="load(list.page, item)">确认永久删除</button>
             </template>
           </article>
         </div>

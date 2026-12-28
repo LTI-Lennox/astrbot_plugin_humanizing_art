@@ -162,16 +162,24 @@ def profile(db, scope):
     return current[:12], old
 
 
-def memory_page(db, scope, query, page, start, end):
-    where = WHERE + " AND d.created BETWEEN ? AND ?"
-    args = (*scope.args, start, end)
+def memory_page(db, person, scope, query, page, start, end):
+    where = "d.created BETWEEN ? AND ?"
+    args = (start, end)
+    if scope:
+        where += " AND " + WHERE
+        args += scope.args
+    elif person:
+        where += " AND d.person_id=?"
+        args += (person,)
     if query:
         where += " AND instr(lower(d.content), lower(?)) > 0"
         args += (query,)
     return read_page(
         db,
-        f"""SELECT d.id,d.content,d.created,d.origin,d.uid,d.vector IS NOT NULL AS indexed
-            FROM documents d WHERE {where} ORDER BY d.created DESC,d.id DESC""",
+        f"""SELECT d.id,d.content,d.created,d.origin,d.uid,d.person_id,p.name AS person_name,
+                   d.persona,d.room,d.vector IS NOT NULL AS indexed
+            FROM documents d JOIN people p ON p.person_id=d.person_id
+            WHERE {where} ORDER BY d.created DESC,d.id DESC""",
         args,
         page,
         20,

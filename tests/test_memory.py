@@ -198,6 +198,35 @@ class MemoryTests(IsolatedAsyncioTestCase):
         self.assertIsNotNone(recall["items"][0]["bm25"])
         self.assertIsNone(recall["items"][0]["cosine"])
 
+    async def test_unfiltered_memory_list_and_optional_person(self):
+        await self.send("第一杯茶")
+        await self.send("群聊的茶", source(group="88"))
+        await self.send("另一人的咖啡", source(uid="bob"))
+        action = {"action": "memory_list"}
+        unfiltered = await self.ids.action(action)
+        self.assertEqual(unfiltered["total"], 3)
+        self.assertEqual(len({row["person_id"] for row in unfiltered["items"]}), 2)
+        self.assertEqual((await self.ids.action({**action, "query": " "})), unfiltered)
+        filtered = await self.ids.action({**action, "query": "咖啡"})
+        item = filtered["items"][0]
+        self.assertEqual(filtered["total"], 1)
+        self.assertEqual(
+            (await self.ids.action({**action, "person_id": "alice"}))["total"], 2
+        )
+        self.assertEqual((await self.preview(action="memory_list"))["total"], 1)
+        with self.assertRaises(Invalid):
+            await self.ids.action({**action, "persona": "A", "room": ""})
+        await self.ids.action(
+            {
+                "action": "memory_delete",
+                "id": item["id"],
+                "person_id": item["person_id"],
+                "persona": item["persona"],
+                "room": item["room"],
+            }
+        )
+        self.assertEqual((await self.ids.action(action))["total"], 2)
+
     async def test_validation(self):
         for value in (False, 0, 21, "2"):
             with self.assertRaises(ValueError):
