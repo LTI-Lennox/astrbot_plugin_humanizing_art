@@ -1,0 +1,20 @@
+{
+  "auto_register": {
+    "description": "自动建立身份档案",
+    "type": "bool",
+    "default": true,
+    "hint": "收到普通消息时，按平台实例 ID 和发送者 UID 建立独立档案。关闭后只识别已绑定账号。身份绑定请在扩展功能的「活人术」中管理。"
+  },
+  "nickname_check": {
+    "description": "检测昵称冒用",
+    "type": "bool",
+    "default": true,
+    "hint": "昵称与其他手动档案的姓名或别名相同时，向本轮模型请求附加通用提醒。不会向模型提供对方的身份资料。"
+  },
+  "nickname_contains": {
+    "description": "检测昵称包含关系",
+    "type": "bool",
+    "default": false,
+    "hint": "开启昵称检测时，对至少两个字符的受保护名称额外进行包含匹配。短名称可能引起误报。"
+  }
+}

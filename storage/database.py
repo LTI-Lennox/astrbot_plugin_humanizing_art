@@ -1,0 +1,92 @@
+"""SQLite unit of work. Connections are used only inside serialized worker calls."""
+
+import asyncio
+import sqlite3
+import threading
+from pathlib import Path
+
+_SCHEMA = (
+    """CREATE TABLE people (
+        person_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        aliases TEXT NOT NULL,
+        automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),
+        revision INTEGER NOT NULL DEFAULT 1,
+        created INTEGER NOT NULL,
+        updated INTEGER NOT NULL
+    )""",
+    """CREATE TABLE bindings (
+        platform TEXT NOT NULL, uid TEXT NOT NULL, umo TEXT NOT NULL,
+        person_id TEXT NOT NULL REFERENCES people(person_id) ON DELETE CASCADE,
+        PRIMARY KEY(platform, uid, umo),
+        CHECK(uid <> '' OR umo <> '')
+    )""",
+    "CREATE INDEX bindings_owner ON bindings(person_id)",
+    "CREATE INDEX bindings_origin ON bindings(umo, uid)",
+    """CREATE TABLE protected_names (
+        normalized TEXT NOT NULL,
+        person_id TEXT NOT NULL REFERENCES people(person_id) ON DELETE CASCADE,
+        PRIMARY KEY(normalized, person_id)
+    )""",
+    "CREATE INDEX names_owner ON protected_names(person_id)",
+    """CREATE TABLE redirects (
+        old_id TEXT PRIMARY KEY,
+        person_id TEXT NOT NULL REFERENCES people(person_id)
+    )""",
+    "CREATE INDEX redirects_target ON redirects(person_id)",
+)
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = threading.Lock()
+        self._db = None
+
+    def _open(self):
+        with self._lock:
+            if self._db is not None:
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(
+                self.path, isolation_level=None, check_same_thread=False
+            )
+            db.row_factory = sqlite3.Row
+            try:
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("BEGIN IMMEDIATE")
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                if version == 0:
+                    for statement in _SCHEMA:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version = 1")
+                elif version != 1:
+                    raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
+                db.commit()
+            except BaseException:
+                db.close()
+                raise
+            self._db = db
+
+    async def open(self):
+        await asyncio.to_thread(self._open)
+
+    def _run(self, work, write):
+        with self._lock:
+            if self._db is None:
+                raise RuntimeError("身份数据库未就绪")
+            with self._db as db:
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                return work(db)
+
+    async def run(self, work, *, write=False):
+        return await asyncio.to_thread(self._run, work, write)
+
+    def _close(self):
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    async def close(self):
+        await asyncio.to_thread(self._close)

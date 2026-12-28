@@ -1,0 +1,171 @@
+"""Use the installed host bridge + backend. The parent frame is a local test driver."""
+
+import os
+from pathlib import Path
+
+from playwright.async_api import async_playwright, expect
+
+PARENT = """
+<style>body{margin:0}iframe{border:none;width:100%;height:100vh;display:block}</style>
+<script>
+window.addEventListener('message',async event=>{
+ const m=event.data
+ if(m.channel!=='astrbot-plugin-page')return
+ const reply=body=>event.source.postMessage({channel:m.channel,...body},'*')
+ if(m.kind==='ready')reply({kind:'context',context:{isDark:false,target:'plugin_page'}})
+ if(m.kind==='request'){
+   if(m.action!=='api:post'||m.endpoint!=='identity')throw Error('wrong route')
+   const data=await window.callBackend(m.body)
+   reply({kind:'response',requestId:m.requestId,ok:data.status!=='error',error:data.message,data})
+ }
+})
+</script>
+<iframe src="/view"></iframe>
+"""
+
+
+async def check_page(post, plugin_dir, bridge):
+    async with async_playwright() as pw:
+        options = {"headless": True}
+        if os.environ.get("HA_BROWSER"):
+            options["executable_path"] = os.environ["HA_BROWSER"]
+        browser = await pw.chromium.launch(**options)
+        page = await browser.new_page(viewport={"width": 1230, "height": 810})
+        page.set_default_timeout(4800)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "console",
+            lambda m: print("JS", m.text[:200]) if m.type == "error" else None,
+        )
+        await page.expose_function("callBackend", post)
+        base = "http://localhost:19876"
+        html = (plugin_dir / "pages/dashboard/index.html").read_text(encoding="utf8")
+        files = {
+            "/": ("text/html", PARENT),
+            "/view": ("text/html", html),
+            "/api/plugin/page/bridge-sdk.js": (
+                "application/javascript",
+                Path(bridge).read_text(encoding="utf8"),
+            ),
+        }
+
+        async def route(r):
+            path = r.request.url.removeprefix(base)
+            if path not in files:
+                await r.abort()
+                return
+            mime, body = files[path]
+            await r.fulfill(content_type=mime + "; charset=utf-8", body=body)
+
+        await page.route("**/*", route)
+        shot = os.environ.get("HA_SHOTS")
+
+        async def capture(name):
+            if shot:
+                await page.screenshot(path=str(Path(shot) / (name + ".png")))
+
+        try:
+            await page.goto(base + "/")
+            frame = page.frame_locator("iframe")
+            dialog = frame.locator(".dialog")
+
+            async def click(label, scope=frame):
+                await scope.get_by_role("button", name=label, exact=True).click()
+
+            async def create(name, key, platform, uid):
+                await click("新建档案")
+                await dialog.get_by_placeholder("用于识别的称呼").fill(name)
+                await dialog.get_by_placeholder("例如 person_001").fill(key)
+                await dialog.get_by_placeholder("平台实例 ID").fill(platform)
+                await dialog.get_by_placeholder("发送者 UID").fill(uid)
+                await click("保存档案", dialog)
+                await expect(dialog).to_have_count(0)
+
+            await expect(frame.get_by_text("还没有身份档案")).to_be_visible()
+            await capture("empty")
+            await create("林溪", "lin", "qq", "10001")
+            await create("小溪", "lin2", "web", "abc")
+            await click("编辑 林溪")
+            await dialog.get_by_placeholder("多个别名用逗号分隔").fill("小林，溪溪")
+            await click("添加绑定", dialog)
+            await dialog.locator(".n-base-selection").last.click()
+            await frame.get_by_text("UMO + UID", exact=True).last.click()
+            await dialog.get_by_placeholder("完整会话 UMO").fill("qq:GroupMessage:88")
+            await dialog.get_by_placeholder("发送者 UID").last.fill("10001")
+            await click("保存档案", dialog)
+            await expect(dialog).to_have_count(0)
+            await expect(frame.get_by_text("别名 · 小林、溪溪")).to_be_visible()
+            await click("合并 小溪")
+            await dialog.locator(".n-base-selection").click()
+            await frame.get_by_text("林溪 · lin", exact=True).last.click()
+            await dialog.get_by_role("checkbox").check()
+            await click("确认合并", dialog)
+            await expect(dialog).to_have_count(0)
+            await expect(frame.locator("article")).to_have_count(1)
+            await expect(frame.get_by_text("web · abc", exact=True)).to_be_visible()
+            for name, key, platform, uid in [
+                ("橙子", "orange", "telegram", "739105"),
+                ("顾远", "yuan", "qq", "10379"),
+            ]:
+                await create(name, key, platform, uid)
+            await frame.get_by_placeholder("qq:FriendMessage:10001").fill(
+                "web:FriendMessage:abc"
+            )
+            await frame.get_by_placeholder("10001", exact=True).fill("abc")
+            await frame.get_by_placeholder("测试昵称冒用").fill("小溪")
+            await click("测试识别")
+            await expect(frame.locator(".result")).to_contain_text("lin")
+            await expect(frame.locator(".toast")).to_have_count(0)
+            await capture("desktop")
+            for w in [834, 390, 320]:
+                await page.set_viewport_size({"width": w, "height": 840})
+                assert await frame.locator("body").evaluate(
+                    "el=>el.scrollWidth<=innerWidth"
+                ), w
+                if w == 390:
+                    await capture("mobile")
+            await click("编辑 林溪")
+            await dialog.get_by_role("button", name="移除此绑定").last.click()
+            await dialog.get_by_role("checkbox").check()
+            await click("保存档案", dialog)
+            await expect(dialog).to_have_count(0)
+            await expect(frame.get_by_text("web · abc", exact=True)).to_have_count(0)
+            search = frame.get_by_role("searchbox")
+            await search.fill("小林")
+            await expect(frame.locator("article")).to_have_count(1)
+            await page.evaluate("""document.querySelector('iframe').contentWindow.postMessage({
+              kind:'context',channel:'astrbot-plugin-page',context:{isDark:true,target:'plugin_page'}},'*')""")
+            await expect(frame.locator(".shell.dark")).to_be_visible()
+            await expect(frame.locator(".tabs .active")).to_have_css(
+                "background-color", "rgb(27, 62, 59)"
+            )
+            await expect(frame.locator(".toast")).to_have_count(0)
+            await capture("dark")
+            await click("编辑 林溪")
+            await click("添加绑定", dialog)
+            await dialog.locator(".n-base-selection").last.click()
+            await frame.get_by_text("私聊 UMO", exact=True).last.click()
+            origin = dialog.get_by_placeholder("完整会话 UMO").last
+            await origin.fill("qq:GroupMessage:123")
+            await click("保存档案", dialog)
+            await expect(dialog.get_by_role("alert")).to_contain_text("群聊 UMO")
+            await origin.fill("other:FriendMessage:session")
+            await click("保存档案", dialog)
+            await expect(dialog).to_have_count(0)
+            await frame.get_by_placeholder("qq:FriendMessage:10001").fill(
+                "other:FriendMessage:session"
+            )
+            await frame.get_by_placeholder("10001", exact=True).fill("")
+            await click("测试识别")
+            await expect(frame.locator(".result")).to_contain_text("lin")
+            assert not errors, errors
+            print(
+                "PASS: browser CRUD, combined binding, merge, search, preview, unbind, responsive and dark mode"
+            )
+        except Exception:
+            print("Browser errors:", errors)
+            await capture("failed")
+            raise
+        finally:
+            await browser.close()

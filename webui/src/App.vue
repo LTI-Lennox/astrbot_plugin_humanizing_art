@@ -1,0 +1,550 @@
+<script setup lang="ts">
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { NConfigProvider, NModal, NSelect, darkTheme, zhCN } from 'naive-ui'
+import {
+  Plus,
+  Search,
+  RefreshCw,
+  Fingerprint,
+  UserRound,
+  UsersRound,
+  Link2,
+  ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
+  FlaskConical,
+  PencilLine,
+  GitMerge,
+  X,
+  Trash2,
+  CircleCheck,
+  ArrowRight,
+  Info,
+} from 'lucide-vue-next'
+import {
+  bridge,
+  call,
+  message,
+  modes,
+  sources,
+  type Binding,
+  type Match,
+  type Person,
+  type Records,
+} from './api'
+
+const data = ref<Records>(),
+  dark = ref(false),
+  ready = ref(false),
+  loading = ref(false)
+const query = ref(''),
+  kind = ref('all'),
+  error = ref(''),
+  notice = ref('')
+const tabs = computed(() => [
+  ['all', '全部', data.value?.total],
+  ['manual', '手动', data.value?.manual],
+  ['auto', '自动', data.value ? data.value.total - data.value.manual : 0],
+])
+let seq = 0,
+  debounce: number,
+  timer: number,
+  unsubscribe: (() => void) | undefined
+async function refresh(page = 1) {
+  const id = ++seq
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await call<Records>('list', { query: query.value, kind: kind.value, page })
+    if (id === seq) data.value = res
+  } catch (e) {
+    if (id === seq) error.value = message(e)
+  } finally {
+    if (id === seq) loading.value = false
+  }
+}
+watch(query, () => {
+  clearTimeout(debounce)
+  debounce = window.setTimeout(() => refresh(), 250)
+})
+watch(kind, () => refresh())
+onMounted(async () => {
+  if (!bridge) {
+    error.value = '请从 AstrBot 扩展功能打开「活人术」'
+    return
+  }
+  try {
+    const context = await bridge.ready()
+    dark.value = !!context.isDark
+    unsubscribe = bridge.onContext((c) => {
+      dark.value = !!c.isDark
+    })
+    ready.value = true
+    await refresh()
+  } catch (e) {
+    error.value = message(e)
+  }
+})
+onUnmounted(() => {
+  clearTimeout(timer)
+  clearTimeout(debounce)
+  unsubscribe?.()
+})
+
+const test = ref({ umo: '', uid: '', nickname: '' }),
+  result = ref<Match>(),
+  testError = ref(''),
+  testing = ref(false)
+watch(
+  test,
+  () => {
+    result.value = undefined
+    testError.value = ''
+  },
+  { deep: true },
+)
+async function preview() {
+  testing.value = true
+  testError.value = ''
+  result.value = undefined
+  const snapshot = { ...test.value }
+  try {
+    const res = await call<Match>('preview', snapshot)
+    if (JSON.stringify(snapshot) === JSON.stringify(test.value)) result.value = res
+  } catch (e) {
+    testError.value = message(e)
+  } finally {
+    testing.value = false
+  }
+}
+
+const modal = ref(false),
+  mergeMode = ref(false),
+  saving = ref(false),
+  formError = ref('')
+const bindingModes = [
+  { label: '平台 + UID', value: 'account' },
+  { label: '私聊 UMO', value: 'origin' },
+  { label: 'UMO + UID', value: 'combined' },
+]
+function emptyRule() {
+  return { platform: '', uid: '', umo: '', mode: 'account' }
+}
+function rule(b: Binding) {
+  return { ...b, mode: b.umo ? (b.uid ? 'combined' : 'origin') : 'account' }
+}
+const original = ref<Person>(),
+  name = ref(''),
+  aliases = ref(''),
+  key = ref(''),
+  rules = ref([emptyRule()])
+const target = ref<string | null>(null),
+  choices = ref<Person[]>([]),
+  finding = ref(false)
+const selected = computed(() => choices.value.find((p) => p.person_id === target.value))
+const confirm = ref(false)
+function resetFilters() {
+  query.value = ''
+  kind.value = 'all'
+}
+function removeBinding(index: number) {
+  rules.value.splice(index, 1)
+  confirm.value = false
+}
+const removed = computed(
+  () =>
+    original.value?.bindings.filter(
+      (b) => !rules.value.some((r) => r.umo === b.umo && r.uid === b.uid && (b.umo || r.platform === b.platform)),
+    ) ?? [],
+)
+function edit(p?: Person, merge = false) {
+  original.value = p
+  mergeMode.value = merge
+  formError.value = ''
+  confirm.value = false
+  key.value = p?.person_id || ''
+  name.value = p?.automatic ? '' : p?.name || ''
+  aliases.value = p?.aliases.join('，') || ''
+  rules.value = p ? p.bindings.map(rule) : [emptyRule()]
+  target.value = null
+  choices.value = []
+  if (merge) void findTarget('')
+  modal.value = true
+}
+let findSeq = 0
+async function findTarget(q: string) {
+  const id = ++findSeq
+  finding.value = true
+  try {
+    const records = await call<Records>('list', { query: q, kind: 'manual' })
+    if (id === findSeq)
+      choices.value = records.profiles.filter((p) => p.person_id !== original.value?.person_id)
+  } catch (e) {
+    formError.value = message(e)
+  } finally {
+    if (id === findSeq) finding.value = false
+  }
+}
+async function save() {
+  if (saving.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    const from = original.value
+    if (mergeMode.value) {
+      const to = selected.value
+      if (!from || !to || !confirm.value) throw new Error('请确认两个档案属于同一人')
+      await call('merge', {
+        source: from.person_id,
+        source_revision: from.revision,
+        target: to.person_id,
+        target_revision: to.revision,
+      })
+    } else {
+      if (removed.value.length && !confirm.value) throw new Error('请核对并确认解绑的来源')
+      const bindings = rules.value.map(({ mode, platform, uid, umo }) => ({
+        platform: mode === 'account' ? platform.trim() : '',
+        uid: mode === 'origin' ? '' : uid.trim(),
+        umo: mode === 'account' ? '' : umo.trim(),
+      }))
+      if (
+        rules.value.some(
+          (r) => (r.mode !== 'account' && !r.umo.trim()) || (r.mode !== 'origin' && !r.uid.trim()),
+        )
+      )
+        throw new Error('请完整填写绑定，或移除空行')
+      await call('save', {
+        person_id: key.value.trim(),
+        revision: from?.revision,
+        name: name.value.trim(),
+        aliases: aliases.value
+          .split(/[，,、]/)
+          .map((a) => a.trim())
+          .filter(Boolean),
+        bindings,
+      })
+    }
+    modal.value = false
+    notice.value = mergeMode.value ? '已合并档案' : '档案已保存'
+    clearTimeout(timer)
+    timer = window.setTimeout(() => (notice.value = ''), 3000)
+    result.value = undefined
+    resetFilters()
+    await refresh()
+  } catch (e) {
+    formError.value = message(e)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <n-config-provider
+    :theme="dark ? darkTheme : null"
+    :locale="zhCN"
+    :theme-overrides="{
+      common: { primaryColor: '#157561', primaryColorHover: '#21846f', borderRadius: '9px' },
+    }"
+  >
+    <div class="shell" :class="{ dark }">
+      <main>
+        <header>
+          <div class="brand">
+            <span class="logo"><Fingerprint :size="25" /></span>活人术
+          </div>
+          <div class="actions">
+            <button
+              title="刷新档案"
+              aria-label="刷新档案"
+              class="square"
+              :disabled="!ready || loading"
+              @click="refresh(data?.page)"
+            >
+              <RefreshCw :size="17" :class="{ spin: loading }" />
+            </button>
+            <button class="primary" :disabled="!ready" @click="edit()">
+              <Plus :size="18" />新建档案
+            </button>
+          </div>
+        </header>
+        <div v-if="error" class="error" role="alert">{{ error }}</div>
+        <div v-if="notice" class="toast" role="status"><CircleCheck :size="17" />{{ notice }}</div>
+        <section class="intro">
+          <div>
+            <h1>身份档案</h1>
+            <p>将同一人的不同账号和会话关联到一个身份。</p>
+          </div>
+          <div class="stats">
+            <div>
+              <span><UsersRound />档案总数</span><b>{{ data?.total ?? '—' }}</b>
+            </div>
+            <div>
+              <span><Link2 />绑定来源</span><b>{{ data?.bindings ?? '—' }}</b>
+            </div>
+            <div>
+              <span><UserRound />手动确认</span><b>{{ data?.manual ?? '—' }}</b>
+            </div>
+          </div>
+        </section>
+        <div class="grid">
+          <section class="panel directory">
+            <div class="filters">
+              <div class="tabs">
+                <button
+                  v-for="[k, title, n] in tabs"
+                  :key="String(k)"
+                  :class="{ active: kind === k }"
+                  @click="kind = String(k)"
+                >
+                  {{ title }} <small>{{ n }}</small>
+                </button>
+              </div>
+              <label class="search"
+                ><Search :size="16" /><input
+                  type="search"
+                  v-model="query"
+                  aria-label="搜索档案"
+                  placeholder="搜索姓名、ID 或 UMO"
+                  maxlength="256"
+              /></label>
+            </div>
+            <div v-if="data?.profiles.length">
+              <article v-for="p in data.profiles" :key="p.person_id">
+                <span class="avatar" :class="{ auto: p.automatic }"
+                  ><UserRound v-if="p.automatic" :size="21" /><template v-else>{{
+                    Array.from(p.name)[0]
+                  }}</template></span
+                >
+                <div class="record">
+                  <div class="title">
+                    <strong>{{ p.name }}</strong
+                    ><span class="tag" :class="{ auto: p.automatic }">{{
+                      p.automatic ? '自动' : '手动'
+                    }}</span>
+                  </div>
+                  <div class="id">{{ p.person_id }}</div>
+                  <p v-if="p.aliases.length">别名 · {{ p.aliases.join('、') }}</p>
+                  <div class="sources">
+                    <code v-for="b in p.bindings" :key="JSON.stringify(b)">{{ sources(b) }}</code
+                    ><em v-if="!p.bindings.length">暂无绑定</em>
+                  </div>
+                </div>
+                <div class="rowactions">
+                  <button @click="edit(p)" :aria-label="'编辑 ' + p.name" title="编辑档案">
+                    <PencilLine :size="16" /><span>编辑</span>
+                  </button>
+                  <button @click="edit(p, true)" :aria-label="'合并 ' + p.name" title="合并到其他档案">
+                    <GitMerge :size="16" /><span>合并</span>
+                  </button>
+                </div>
+              </article>
+              <footer v-if="data.count > data.size">
+                <span>共 {{ data.count }} 份档案</span>
+                <div class="actions">
+                  <button
+                    class="square"
+                    aria-label="上一页"
+                    :disabled="data.page <= 1"
+                    @click="refresh(data.page - 1)"
+                  >
+                    <ChevronLeft :size="16" />
+                  </button>
+                  {{ data.page }} / {{ Math.ceil(data.count / data.size) }}
+                  <button
+                    class="square"
+                    aria-label="下一页"
+                    :disabled="data.page * data.size >= data.count"
+                    @click="refresh(data.page + 1)"
+                  >
+                    <ChevronRight :size="16" />
+                  </button>
+                </div>
+              </footer>
+            </div>
+            <div class="empty" v-else-if="data">
+              <div class="art">
+                <div><UserRound :size="28" /></div>
+                <div><Link2 :size="24" /></div>
+              </div>
+              <h3>{{ data.total ? '没有符合条件的档案' : '还没有身份档案' }}</h3>
+              <p>
+                {{
+                  data.total
+                    ? '试试其他关键词或切换筛选条件。'
+                    : '可手动关联账号，也可以从私聊发送 /活人识别 获取来源。'
+                }}
+              </p>
+              <button v-if="!data.total" @click="edit()"><Plus :size="16" />新建第一份档案</button>
+              <button v-else @click="resetFilters">查看全部</button>
+            </div>
+            <div v-else class="empty">{{ error ? '暂时无法读取档案' : '正在连接 AstrBot…' }}</div>
+          </section>
+
+          <aside>
+            <section class="panel side">
+              <h2><FlaskConical />识别测试</h2>
+              <p>预览匹配结果，不会生成新档案。</p>
+              <form @submit.prevent="preview">
+                <label
+                  >会话 UMO<input v-model.trim="test.umo" required placeholder="qq:FriendMessage:10001"
+                /></label>
+                <label
+                  >发送者 UID <small>仅测试私聊 UMO 时可留空</small
+                  ><input v-model.trim="test.uid" placeholder="10001"
+                /></label>
+                <label
+                  >昵称 <small>选填</small><input v-model="test.nickname" placeholder="测试昵称冒用"
+                /></label>
+                <button class="test" :disabled="!ready || testing">
+                  测试识别 <ArrowRight :size="16" />
+                </button>
+              </form>
+              <div v-if="testError" class="error">{{ testError }}</div>
+              <div v-if="result" class="result" role="status">
+                <b>{{ modes[result.match] }}</b>
+                <div>{{ result.person_id }}</div>
+                <span v-if="result.warning === 'exact'">昵称与其他档案重名</span>
+                <span v-if="result.warning === 'contains'">昵称含其他档案名称</span>
+              </div>
+            </section>
+            <section class="panel side" v-if="data">
+              <h2><ShieldCheck />识别设置</h2>
+              <div class="setting">
+                自动建档<b>{{ data.settings.auto_register ? '开启' : '关闭' }}</b>
+              </div>
+              <div class="setting">
+                昵称检测<b>{{
+                  !data.settings.nickname_check
+                    ? '关闭'
+                    : data.settings.nickname_contains
+                      ? '重名与包含'
+                      : '仅重名'
+                }}</b>
+              </div>
+              <p class="hint"><Info :size="15" />在插件配置中调整。只有手动档案的姓名和别名参与保护。</p>
+            </section>
+          </aside>
+        </div>
+      </main>
+    </div>
+    <n-modal v-model:show="modal" :mask-closable="false" :close-on-esc="!saving">
+      <div class="dialog" :class="{ dark }" role="dialog" aria-modal="true" aria-label="身份档案">
+        <header>
+          <h2>{{ mergeMode ? '合并档案' : original ? '编辑档案' : '新建档案' }}</h2>
+          <button class="square" aria-label="关闭" :disabled="saving" @click="modal = false">
+            <X :size="17" />
+          </button>
+        </header>
+        <form @submit.prevent="save">
+          <div class="formbody" v-if="!mergeMode">
+            <label
+              >姓名<input v-model="name" required placeholder="用于识别的称呼" maxlength="64"
+            /></label>
+            <label
+              >身份 ID <small>{{ original ? '保存后不可更改' : '选填，留空自动生成' }}</small
+              ><input v-model="key" :disabled="!!original" placeholder="例如 person_001" maxlength="64"
+            /></label>
+            <label
+              >别名 <small>选填</small><input v-model="aliases" placeholder="多个别名用逗号分隔"
+            /></label>
+            <div class="subhead">
+              <h3>绑定来源</h3>
+              <button type="button" @click="rules.push(emptyRule())"><Plus :size="15" />添加绑定</button>
+            </div>
+            <p>群聊请选「UMO + UID」。已自动建档的账号可通过合并关联。</p>
+            <div class="binding" v-for="(r, i) in rules" :key="i">
+              <div class="subhead">
+                <n-select
+                  :value="r.mode"
+                  :options="bindingModes"
+                  @update:value="
+                    (m) => {
+                      Object.assign(r, emptyRule(), { mode: m })
+                      confirm = false
+                    }
+                  "
+                />
+                <button
+                  type="button"
+                  aria-label="移除此绑定"
+                  @click="removeBinding(i)"
+                >
+                  <Trash2 :size="16" />
+                </button>
+              </div>
+              <div class="inputs">
+                <input
+                  v-if="r.mode === 'account'"
+                  v-model.trim="r.platform"
+                  required
+                  placeholder="平台实例 ID"
+                  aria-label="平台实例 ID"
+                />
+                <input
+                  v-else
+                  v-model.trim="r.umo"
+                  required
+                  placeholder="完整会话 UMO"
+                  aria-label="完整会话 UMO"
+                />
+                <input
+                  v-if="r.mode !== 'origin'"
+                  v-model.trim="r.uid"
+                  required
+                  placeholder="发送者 UID"
+                  aria-label="绑定发送者 UID"
+                />
+              </div>
+            </div>
+            <label v-if="removed.length" class="confirm"
+              ><input type="checkbox" v-model="confirm" required />确认解绑
+              {{ removed.map(sources).join('、') }}</label
+            >
+          </div>
+          <div v-else class="formbody">
+            <h3>{{ original?.name }}</h3>
+            <p>{{ original?.person_id }}</p>
+            <div class="sources">
+              <code v-for="b in original?.bindings" :key="JSON.stringify(b)">{{ sources(b) }}</code>
+            </div>
+            <label>合并到手动档案</label>
+            <n-select
+              filterable
+              remote
+              clearable
+              :loading="finding"
+              :value="target"
+              placeholder="搜索目标姓名或 ID"
+              :options="
+                choices.map((p) => ({ label: p.name + ' · ' + p.person_id, value: p.person_id }))
+              "
+              @search="findTarget"
+              @update:value="
+                (v) => {
+                  target = v
+                  confirm = false
+                }
+              "
+            />
+            <p v-if="!selected">请先在目标档案中确认姓名并保存，再从这里选择它。</p>
+            <div v-else class="sources">
+              <code v-for="b in selected.bindings" :key="JSON.stringify(b)">{{ sources(b) }}</code>
+            </div>
+            <p>来源账号和手动别名将转入目标档案，原 ID 永久指向目标。此操作无法直接撤销。</p>
+            <label class="confirm"
+              ><input type="checkbox" v-model="confirm" required />我已确认两个档案属于同一人</label
+            >
+          </div>
+          <div v-if="formError" role="alert" class="error">{{ formError }}</div>
+          <footer>
+            <button type="button" :disabled="saving" @click="modal = false">取消</button
+            ><button class="primary" :disabled="saving || (mergeMode && !selected)">
+              {{ saving ? '正在保存…' : mergeMode ? '确认合并' : '保存档案' }}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </n-modal>
+  </n-config-provider>
+</template>

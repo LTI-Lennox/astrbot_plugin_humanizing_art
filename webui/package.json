@@ -1,0 +1,20 @@
+{
+  "name": "humanizing-art-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "vue": "^3.5.17",
+    "naive-ui": "^2.42.0",
+    "lucide-vue-next": "^0.525.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0",
+    "vite-plugin-singlefile": "^2.3.0",
+    "vue-tsc": "^3.0.0"
+  }
+}
