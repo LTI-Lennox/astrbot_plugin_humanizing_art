@@ -641,3 +641,17 @@ input[type='checkbox'] {
     padding: 14px;
   }
 }
+
+.module-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.module-nav button[aria-current='page'] {
+  color: var(--primary);
+  background: var(--tint);
+  border-color: var(--accent);
+}

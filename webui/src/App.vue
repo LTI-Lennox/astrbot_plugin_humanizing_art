@@ -7,6 +7,7 @@ import {
   Search,
   RefreshCw,
   Fingerprint,
+  Brain,
   UserRound,
   UsersRound,
   Link2,
@@ -34,12 +35,20 @@ import {
   type Records,
 } from './api'
 
+const modules = [
+  { id: 'identity', label: '身份识别', icon: ShieldCheck },
+  { id: 'memory', label: '长期记忆', icon: Brain },
+] as const
+type Module = (typeof modules)[number]['id']
+const activeModule = ref<Module>()
+const switchingModule = ref(false)
 const data = ref<Records>(),
   dark = ref(false),
   ready = ref(false),
   loading = ref(false)
 const query = ref(''),
   kind = ref('all'),
+  memoryQuery = ref(''),
   error = ref(''),
   notice = ref('')
 const tabs = computed(() => [
@@ -56,7 +65,12 @@ async function refresh(page = 1) {
   loading.value = true
   error.value = ''
   try {
-    const res = await call<Records>('list', { query: query.value, kind: kind.value, page })
+    const identity = activeModule.value === 'identity'
+    const res = await call<Records>('list', {
+      query: identity ? query.value : memoryQuery.value,
+      kind: identity ? kind.value : 'all',
+      page,
+    })
     if (id === seq) data.value = res
   } catch (e) {
     if (id === seq) error.value = message(e)
@@ -64,7 +78,24 @@ async function refresh(page = 1) {
     if (id === seq) loading.value = false
   }
 }
-watch(query, () => {
+async function selectModule(module: Module) {
+  if (module === activeModule.value || switchingModule.value) return
+  switchingModule.value = true
+  try {
+    await call('dashboard_page', { page: module })
+    clearTimeout(debounce)
+    activeModule.value = module
+    data.value = undefined
+    settingError.value = ''
+    await refresh()
+  } catch (e) {
+    error.value = message(e)
+  } finally {
+    switchingModule.value = false
+  }
+}
+
+watch([query, memoryQuery], () => {
   clearTimeout(debounce)
   debounce = window.setTimeout(() => refresh(), 250)
 })
@@ -80,6 +111,8 @@ onMounted(async () => {
     unsubscribe = bridge.onContext((c) => {
       dark.value = !!c.isDark
     })
+    const saved = await call<{ page: Module }>('dashboard_page')
+    activeModule.value = modules.find((module) => module.id === saved.page)?.id ?? 'identity'
     ready.value = true
     await refresh()
   } catch (e) {
@@ -316,173 +349,201 @@ async function save() {
             >
               <RefreshCw :size="17" :class="{ spin: loading }" />
             </button>
-            <button class="primary" :disabled="!ready" @click="edit()">
+            <button v-if="activeModule === 'identity'" class="primary" :disabled="!ready" @click="edit()">
               <Plus :size="18" />新建档案
             </button>
           </div>
         </header>
+        <nav class="module-nav" aria-label="功能页面">
+          <button
+            v-for="module in modules"
+            :key="module.id"
+            type="button"
+            :disabled="!ready || settingBusy || switchingModule"
+            :aria-current="activeModule === module.id ? 'page' : undefined"
+            @click="selectModule(module.id)"
+          >
+            <component :is="module.icon" :size="18" />
+            {{ module.label }}
+          </button>
+        </nav>
         <div v-if="error" class="error" role="alert">{{ error }}</div>
         <div v-if="notice" class="toast" role="status"><CircleCheck :size="17" />{{ notice }}</div>
-        <MemoryPanel v-if="data" :settings="data.settings" :busy="settingBusy || loading" :error="settingError" :records="data" @change="toggle" />
-        <section class="intro">
-          <div>
-            <h1>身份档案</h1>
-            <p>将同一人的不同账号和会话关联到一个身份。</p>
-          </div>
-          <div class="stats">
-            <div>
-              <span><UsersRound />档案总数</span><b>{{ data?.total ?? '—' }}</b>
-            </div>
-            <div>
-              <span><Link2 />绑定来源</span><b>{{ data?.bindings ?? '—' }}</b>
-            </div>
-            <div>
-              <span><UserRound />手动确认</span><b>{{ data?.manual ?? '—' }}</b>
-            </div>
-          </div>
+        <section v-if="activeModule === 'memory'" aria-labelledby="memory-heading">
+          <div class="intro"><h1 id="memory-heading">长期记忆</h1></div>
+          <MemoryPanel
+            v-if="data"
+            v-model:person-query="memoryQuery"
+            :settings="data.settings"
+            :busy="settingBusy || loading"
+            :error="settingError"
+            :records="data"
+            @change="toggle"
+            @page="refresh"
+          />
+          <p v-else-if="!error" role="status" class="empty">正在读取记忆设置…</p>
         </section>
-        <div class="grid">
-          <section class="panel directory">
-            <div class="filters">
-              <div class="tabs">
-                <button
-                  v-for="[k, title, n] in tabs"
-                  :key="String(k)"
-                  :class="{ active: kind === k }"
-                  @click="kind = String(k)"
-                >
-                  {{ title }} <small>{{ n }}</small>
-                </button>
+        <template v-else-if="activeModule === 'identity'">
+          <section class="intro">
+            <div>
+              <h1>身份档案</h1>
+              <p>将同一人的不同账号和会话关联到一个身份。</p>
+            </div>
+            <div class="stats">
+              <div>
+                <span><UsersRound />档案总数</span><b>{{ data?.total ?? '—' }}</b>
               </div>
-              <label class="search"
-                ><Search :size="16" /><input
-                  type="search"
-                  v-model="query"
-                  aria-label="搜索档案"
-                  placeholder="搜索姓名、ID 或 UMO"
-                  maxlength="256"
-              /></label>
-            </div>
-            <div v-if="data?.profiles.length">
-              <article v-for="p in data.profiles" :key="p.person_id">
-                <span class="avatar" :class="{ auto: p.automatic }"
-                  ><UserRound v-if="p.automatic" :size="21" /><template v-else>{{
-                    Array.from(p.name)[0]
-                  }}</template></span
-                >
-                <div class="record">
-                  <div class="title">
-                    <strong>{{ p.name }}</strong
-                    ><span class="tag" :class="{ auto: p.automatic }">{{
-                      p.automatic ? '自动' : '手动'
-                    }}</span>
-                  </div>
-                  <div class="id">{{ p.person_id }}</div>
-                  <p v-if="p.aliases.length">别名 · {{ p.aliases.join('、') }}</p>
-                  <div class="sources">
-                    <code v-for="b in p.bindings" :key="JSON.stringify(b)">{{ sources(b) }}</code
-                    ><em v-if="!p.bindings.length">暂无绑定</em>
-                  </div>
-                </div>
-                <div class="rowactions">
-                  <button @click="edit(p)" :aria-label="'编辑 ' + p.name" title="编辑档案">
-                    <PencilLine :size="16" /><span>编辑</span>
-                  </button>
-                  <button @click="edit(p, true)" :aria-label="'合并 ' + p.name" title="合并到其他档案">
-                    <GitMerge :size="16" /><span>合并</span>
-                  </button>
-                  <button @click="confirmDelete(p)" :aria-label="'删除 ' + p.name" title="删除档案">
-                    <Trash2 :size="16" /><span>删除</span>
-                  </button>
-                </div>
-              </article>
-              <footer v-if="data.count > data.size">
-                <span>共 {{ data.count }} 份档案</span>
-                <div class="actions">
-                  <button
-                    class="square"
-                    aria-label="上一页"
-                    :disabled="data.page <= 1"
-                    @click="refresh(data.page - 1)"
-                  >
-                    <ChevronLeft :size="16" />
-                  </button>
-                  {{ data.page }} / {{ Math.ceil(data.count / data.size) }}
-                  <button
-                    class="square"
-                    aria-label="下一页"
-                    :disabled="data.page * data.size >= data.count"
-                    @click="refresh(data.page + 1)"
-                  >
-                    <ChevronRight :size="16" />
-                  </button>
-                </div>
-              </footer>
-            </div>
-            <div class="empty" v-else-if="data">
-              <div class="art">
-                <div><UserRound :size="28" /></div>
-                <div><Link2 :size="24" /></div>
+              <div>
+                <span><Link2 />绑定来源</span><b>{{ data?.bindings ?? '—' }}</b>
               </div>
-              <h3>{{ data.total ? '没有符合条件的档案' : '还没有身份档案' }}</h3>
-              <p>
-                {{
-                  data.total
-                    ? '试试其他关键词或切换筛选条件。'
-                    : '可手动关联账号，也可以从私聊发送 /活人识别 获取来源。'
-                }}
-              </p>
-              <button v-if="!data.total" @click="edit()"><Plus :size="16" />新建第一份档案</button>
-              <button v-else @click="resetFilters">查看全部</button>
+              <div>
+                <span><UserRound />手动确认</span><b>{{ data?.manual ?? '—' }}</b>
+              </div>
             </div>
-            <div v-else class="empty">{{ error ? '暂时无法读取档案' : '正在连接 AstrBot…' }}</div>
           </section>
+          <div class="grid">
+            <section class="panel directory">
+              <div class="filters">
+                <div class="tabs">
+                  <button
+                    v-for="[k, title, n] in tabs"
+                    :key="String(k)"
+                    :class="{ active: kind === k }"
+                    @click="kind = String(k)"
+                  >
+                    {{ title }} <small>{{ n }}</small>
+                  </button>
+                </div>
+                <label class="search"
+                  ><Search :size="16" /><input
+                    type="search"
+                    v-model="query"
+                    aria-label="搜索档案"
+                    placeholder="搜索姓名、ID 或 UMO"
+                    maxlength="256"
+                /></label>
+              </div>
+              <div v-if="data?.profiles.length">
+                <article v-for="p in data.profiles" :key="p.person_id">
+                  <span class="avatar" :class="{ auto: p.automatic }"
+                    ><UserRound v-if="p.automatic" :size="21" /><template v-else>{{
+                      Array.from(p.name)[0]
+                    }}</template></span
+                  >
+                  <div class="record">
+                    <div class="title">
+                      <strong>{{ p.name }}</strong
+                      ><span class="tag" :class="{ auto: p.automatic }">{{
+                        p.automatic ? '自动' : '手动'
+                      }}</span>
+                    </div>
+                    <div class="id">{{ p.person_id }}</div>
+                    <p v-if="p.aliases.length">别名 · {{ p.aliases.join('、') }}</p>
+                    <div class="sources">
+                      <code v-for="b in p.bindings" :key="JSON.stringify(b)">{{ sources(b) }}</code
+                      ><em v-if="!p.bindings.length">暂无绑定</em>
+                    </div>
+                  </div>
+                  <div class="rowactions">
+                    <button @click="edit(p)" :aria-label="'编辑 ' + p.name" title="编辑档案">
+                      <PencilLine :size="16" /><span>编辑</span>
+                    </button>
+                    <button @click="edit(p, true)" :aria-label="'合并 ' + p.name" title="合并到其他档案">
+                      <GitMerge :size="16" /><span>合并</span>
+                    </button>
+                    <button @click="confirmDelete(p)" :aria-label="'删除 ' + p.name" title="删除档案">
+                      <Trash2 :size="16" /><span>删除</span>
+                    </button>
+                  </div>
+                </article>
+                <footer v-if="data.count > data.size">
+                  <span>共 {{ data.count }} 份档案</span>
+                  <div class="actions">
+                    <button
+                      class="square"
+                      aria-label="上一页"
+                      :disabled="data.page <= 1"
+                      @click="refresh(data.page - 1)"
+                    >
+                      <ChevronLeft :size="16" />
+                    </button>
+                    {{ data.page }} / {{ Math.ceil(data.count / data.size) }}
+                    <button
+                      class="square"
+                      aria-label="下一页"
+                      :disabled="data.page * data.size >= data.count"
+                      @click="refresh(data.page + 1)"
+                    >
+                      <ChevronRight :size="16" />
+                    </button>
+                  </div>
+                </footer>
+              </div>
+              <div class="empty" v-else-if="data">
+                <div class="art">
+                  <div><UserRound :size="28" /></div>
+                  <div><Link2 :size="24" /></div>
+                </div>
+                <h3>{{ data.total ? '没有符合条件的档案' : '还没有身份档案' }}</h3>
+                <p>
+                  {{
+                    data.total
+                      ? '试试其他关键词或切换筛选条件。'
+                      : '可手动关联账号，也可以从私聊发送 /活人识别 获取来源。'
+                  }}
+                </p>
+                <button v-if="!data.total" @click="edit()"><Plus :size="16" />新建第一份档案</button>
+                <button v-else @click="resetFilters">查看全部</button>
+              </div>
+              <div v-else class="empty">{{ error ? '暂时无法读取档案' : '正在连接 AstrBot…' }}</div>
+            </section>
 
-          <aside>
-            <section class="panel side">
-              <h2><FlaskConical />识别测试</h2>
-              <p>预览匹配结果，不会生成新档案。</p>
-              <form @submit.prevent="preview">
-                <label
-                  >会话 UMO<input v-model.trim="test.umo" required placeholder="qq:FriendMessage:10001"
-                /></label>
-                <label
-                  >发送者 UID <small>仅测试私聊 UMO 时可留空</small
-                  ><input v-model.trim="test.uid" placeholder="10001"
-                /></label>
-                <label
-                  >昵称 <small>选填</small><input v-model="test.nickname" placeholder="测试昵称冒用"
-                /></label>
-                <button class="test" :disabled="!ready || testing">
-                  测试识别 <ArrowRight :size="16" />
-                </button>
-              </form>
-              <div v-if="testError" class="error">{{ testError }}</div>
-              <div v-if="result" class="result" role="status">
-                <b>{{ modes[result.match] }}</b>
-                <div>{{ result.person_id }}</div>
-                <div v-if="result.uid && !test.uid">从 UMO 解析的 UID · {{ result.uid }}</div>
-                <span v-if="result.warning === 'exact'">昵称与其他档案重名</span>
-                <span v-if="result.warning === 'contains'">昵称含其他档案名称</span>
-              </div>
-            </section>
-            <section class="panel side" v-if="data">
-              <h2><ShieldCheck />识别设置</h2>
-              <div class="setting" v-for="[key, label, detail] in switches" :key="key">
-                <div>{{ label }}<p>{{ detail }}</p></div>
-                <n-switch
-                  :aria-label="label"
-                  :aria-disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
-                  :value="data.settings[key]"
-                  :disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
-                  @update:value="value => toggle(key, value)"
-                />
-              </div>
-              <div v-if="settingError" role="alert" class="error">{{ settingError }}</div>
-              <p class="hint"><Info :size="15" />{{ settingBusy ? '正在保存…' : '更改自动保存，对后续消息生效。' }}</p>
-            </section>
-          </aside>
-        </div>
+            <aside>
+              <section class="panel side">
+                <h2><FlaskConical />识别测试</h2>
+                <p>预览匹配结果，不会生成新档案。</p>
+                <form @submit.prevent="preview">
+                  <label
+                    >会话 UMO<input v-model.trim="test.umo" required placeholder="qq:FriendMessage:10001"
+                  /></label>
+                  <label
+                    >发送者 UID <small>仅测试私聊 UMO 时可留空</small
+                    ><input v-model.trim="test.uid" placeholder="10001"
+                  /></label>
+                  <label
+                    >昵称 <small>选填</small><input v-model="test.nickname" placeholder="测试昵称冒用"
+                  /></label>
+                  <button class="test" :disabled="!ready || testing">
+                    测试识别 <ArrowRight :size="16" />
+                  </button>
+                </form>
+                <div v-if="testError" class="error">{{ testError }}</div>
+                <div v-if="result" class="result" role="status">
+                  <b>{{ modes[result.match] }}</b>
+                  <div>{{ result.person_id }}</div>
+                  <div v-if="result.uid && !test.uid">从 UMO 解析的 UID · {{ result.uid }}</div>
+                  <span v-if="result.warning === 'exact'">昵称与其他档案重名</span>
+                  <span v-if="result.warning === 'contains'">昵称含其他档案名称</span>
+                </div>
+              </section>
+              <section class="panel side" v-if="data">
+                <h2><ShieldCheck />识别设置</h2>
+                <div class="setting" v-for="[key, label, detail] in switches" :key="key">
+                  <div>{{ label }}<p>{{ detail }}</p></div>
+                  <n-switch
+                    :aria-label="label"
+                    :aria-disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
+                    :value="data.settings[key]"
+                    :disabled="settingBusy || loading || (key === 'nickname_contains' && !data.settings.nickname_check)"
+                    @update:value="value => toggle(key, value)"
+                  />
+                </div>
+                <div v-if="settingError" role="alert" class="error">{{ settingError }}</div>
+                <p class="hint"><Info :size="15" />{{ settingBusy ? '正在保存…' : '更改自动保存，对后续消息生效。' }}</p>
+              </section>
+            </aside>
+          </div>
+        </template>
       </main>
     </div>
     <n-modal :show="!!toDelete" :mask-closable="false" :close-on-esc="false">

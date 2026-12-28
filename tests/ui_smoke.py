@@ -20,7 +20,7 @@ window.addEventListener('message',async event=>{
  }
 })
 </script>
-<iframe src="/view"></iframe>
+<iframe src="/view" sandbox="allow-scripts allow-forms allow-downloads"></iframe>
 """
 
 
@@ -90,7 +90,13 @@ async def check_page(post, plugin_dir, bridge, seed):
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
-            await frame.locator(".memory summary").click()
+            await click("长期记忆")
+            await expect(frame.get_by_role("heading", name="身份档案", exact=True)).to_have_count(0)
+            await page.reload()
+            await expect(frame.get_by_role("heading", name="长期记忆")).to_be_visible()
+            await expect(frame.get_by_role("button", name="长期记忆", exact=True)).to_have_attribute(
+                "aria-current", "page"
+            )
             await toggle("长期记忆", "true")
             await toggle("群聊记忆", "true")
             await toggle("群聊记忆", "false")
@@ -98,7 +104,10 @@ async def check_page(post, plugin_dir, bridge, seed):
             await frame.locator(".memory input[type=number]").fill("6")
             await click("保存条数")
             await expect(frame.get_by_role("button", name="保存条数")).to_be_disabled()
-            await frame.locator(".memory summary").click()
+            await click("身份识别")
+            await page.reload()
+            await expect(frame.get_by_role("heading", name="身份档案", exact=True)).to_be_visible()
+            await expect(frame.get_by_role("heading", name="记忆设置")).to_have_count(0)
             await toggle("自动建档", "false")
             await toggle("自动建档", "true")
             await toggle("昵称检测", "false")
@@ -107,7 +116,7 @@ async def check_page(post, plugin_dir, bridge, seed):
             await toggle("包含匹配", "true")
             await toggle("包含匹配", "false")
             await create("林溪", "lin", "qq", "10001")
-            await frame.locator(".memory summary").click()
+            await click("长期记忆")
             await toggle("长期记忆", "true")
             await seed()
             await frame.locator(".memory .n-base-selection").first.click()
@@ -132,7 +141,7 @@ async def check_page(post, plugin_dir, bridge, seed):
                 "本次返回 0 条"
             )
             await toggle("长期记忆", "false")
-            await frame.locator(".memory summary").click()
+            await click("身份识别")
             await create("小溪", "lin2", "web", "abc")
             await click("编辑 林溪")
             await dialog.get_by_placeholder("多个别名用逗号分隔").fill("小林，溪溪")

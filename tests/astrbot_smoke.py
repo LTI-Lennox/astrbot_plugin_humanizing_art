@@ -105,6 +105,13 @@ async def run(host, archive=None, browser=False):
         plugin = meta.star_cls
         assert (await post({"action": "list"}, user=""))["status"] == "error"
         assert (await post({"action": "list"}))["total"] == 0
+        preference = {"action": "dashboard_page"}
+        assert (await post(preference))["page"] == "identity"
+        saved = await post({**preference, "page": "memory"}, user="other-admin")
+        assert saved["page"] == "memory"
+        assert (await post(preference))["page"] == "identity"
+        assert (await post(preference, user="other-admin"))["page"] == "memory"
+        assert (await post({**preference, "page": "invalid"}))["status"] == "error"
         if browser:
             from ui_smoke import check_page
 

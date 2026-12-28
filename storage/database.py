@@ -67,7 +67,16 @@ class Database:
                     for statement in MEMORY_SCHEMA:
                         db.execute(statement)
                     db.execute("PRAGMA user_version = 2")
-                elif version != 2:
+                    version = 2
+                if version == 2:
+                    db.execute(
+                        """CREATE TABLE dashboard_preferences (
+                            username TEXT PRIMARY KEY,
+                            page TEXT NOT NULL CHECK(page IN ('identity', 'memory'))
+                        )"""
+                    )
+                    db.execute("PRAGMA user_version = 3")
+                elif version != 3:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

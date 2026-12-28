@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import { NSwitch, NSelect } from 'naive-ui'
-import { Brain, ChevronDown, Trash2 } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import { call, message, type Records } from './api'
 
 type Settings = Records['settings']
@@ -9,7 +9,11 @@ type Scope = { persona:string; room:string; total:number }
 type Item = {id:number; content:string; created:number; origin:string; uid:string}
 type Results = {items:Item[]; profile:{id:number;relation:string;value:string;created:number}[]; vector:boolean}
 const props=defineProps<{settings:Settings;busy:boolean;error:string;records:Records}>()
-const emit=defineEmits<{change:[key:keyof Settings,value:string|boolean|number]}>()
+const personQuery = defineModel<string>('personQuery', { required: true })
+const emit = defineEmits<{
+  change: [key: keyof Settings, value: string | boolean | number]
+  page: [page: number]
+}>()
 const provider=ref(''), limit=ref(5)
 watch(()=>props.settings, s=>{provider.value=s.memory_provider;limit.value=s.memory_limit},{immediate:true})
 const switches=[['memory_enabled','长期记忆'],['memory_group','群聊记忆']] as const
@@ -21,13 +25,6 @@ const people=computed(()=>props.records.profiles.map(p=>({label:p.name+' · '+p.
 const ranges=computed(()=>scopes.value.map((s,i)=>({label:s.persona+' · '+(s.room||'私聊')+'（'+s.total+'）',value:i})))
 const date=(t:number)=>new Date(t*1000).toLocaleString()
 let generation=0
-function onToggle(e:Event){
-  if(!(e.target as HTMLDetailsElement).open){
-    reset()
-    person.value=null
-    scopes.value=[]
-  }
-}
 function reset(){
   generation++
   result.value=undefined
@@ -72,8 +69,7 @@ async function search(id?:number){
 </script>
 
 <template>
-  <details class="panel memory" @toggle="onToggle">
-    <summary><Brain :size="19"/>长期记忆 <span>{{ settings.memory_enabled?'已开启':'已关闭' }}</span><ChevronDown :size="17"/></summary>
+  <div class="panel memory">
     <div class="columns">
       <div>
         <h2>记忆设置</h2>
@@ -94,9 +90,16 @@ async function search(id?:number){
       </div>
       <div>
         <h2>检索预览</h2>
-        <p>选择下方档案列表本页的发言人。可通过档案搜索切换范围。</p>
+        <div class="person-search">
+          <label>搜索档案<input v-model="personQuery" type="search" placeholder="姓名、别名、身份 ID 或绑定来源"></label>
+          <div v-if="records.count > records.size" class="person-pages" aria-label="档案分页">
+            <button :disabled="busy || records.page <= 1" @click="emit('page', records.page - 1)">上一页</button>
+            <span>{{ records.page }} / {{ Math.ceil(records.count / records.size) }}</span>
+            <button :disabled="busy || records.page * records.size >= records.count" @click="emit('page', records.page + 1)">下一页</button>
+          </div>
+        </div>
         <form @submit.prevent="search()">
-          <n-select aria-label="发言人" placeholder="选择发言人" :options="people" :value="person" :disabled="loading" @update:value="selectPerson"/>
+          <n-select aria-label="发言人" placeholder="选择发言人" :options="people" :value="person" :disabled="busy || loading || !people.length" @update:value="selectPerson"/>
           <n-select aria-label="人格和会话" :placeholder="person && !loading?'该档案暂无记忆':'选择人格和会话'" :options="ranges" :value="scope?index:null" :disabled="loading || !scopes.length" @update:value="v=>index=v"/>
           <label>关键词<input :disabled="loading" v-model.trim="query" maxlength="256" placeholder="留空查看最近记录"></label>
           <div class="dates"><label>开始时间<input v-model="start" type="datetime-local" :disabled="loading"></label><label>结束时间<input v-model="end" type="datetime-local" :disabled="loading"></label></div>
@@ -115,14 +118,14 @@ async function search(id?:number){
         </div>
       </div>
     </div>
-  </details>
+  </div>
 </template>
 
 <style scoped>
 .memory{margin:16px 0;padding:16px 20px}
-summary{display:flex;align-items:center;gap:9px;cursor:pointer;font-weight:600}
-summary span{margin-left:auto;background:var(--tint);color:var(--primary);border-radius:12px;padding:2px 10px;font-size:12px}
-.columns,.dates{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:28px;margin-top:18px}
+.person-search{margin-top:12px}
+.person-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.columns,.dates{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:28px}
 .dates{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
 p,small{color:var(--sub);font-size:13px}
 p{margin:6px 0}
