@@ -33,8 +33,30 @@
     "default": 5
   },
   "memory_provider": {
-    "description": "嵌入模型提供商 ID，留空仅本地检索",
+    "description": "Embedding 模型",
     "type": "string",
-    "default": ""
+    "default": "",
+    "_special": "select_provider_embedding",
+    "hint": "留空关闭向量检索。"
+  },
+  "memory_rerank_provider": {
+    "description": "Rerank 模型",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider_rerank",
+    "hint": "留空按检索融合分数排序。"
+  },
+  "memory_llm_provider": {
+    "description": "记忆整理 LLM",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "hint": "留空使用本地规则。"
+  },
+  "memory_llm_fallbacks": {
+    "description": "记忆整理备用 LLM",
+    "type": "list",
+    "default": [],
+    "hint": "主 LLM 调用失败时按顺序尝试，在活人术管理页选模型。"
   }
 }

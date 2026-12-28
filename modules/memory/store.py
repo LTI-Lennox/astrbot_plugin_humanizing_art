@@ -95,7 +95,7 @@ def node(db, kind, value):
     ]
 
 
-def write(db, scope, sender, text, provider, vector):
+def write(db, scope, sender, text, provider, vector, extra_facts=()):
     key = uuid4().hex
     doc = db.execute(
         """INSERT INTO documents
@@ -116,7 +116,7 @@ def write(db, scope, sender, text, provider, vector):
         "INSERT INTO livingmemory_memories_fts(rowid,content) VALUES(?,?)",
         (doc, " ".join(tokens(text))),
     )
-    for i, (relation, value) in enumerate(facts(text)):
+    for i, (relation, value) in enumerate(dict.fromkeys([*facts(text), *extra_facts])):
         if value:
             db.execute(
                 """INSERT INTO graph_edges(edge_key,source_node_id,target_node_id,
@@ -284,7 +284,21 @@ def search(db, scope, query, limit, provider="", vector=None, start=0, end=2**62
     return result
 
 
-def exchange(db, settings, sender, person, persona, text, vector):
+def valid_recall(db, settings, sender, scope, data):
+    if lookup(db, sender, settings).person_id != scope.person:
+        return False
+    ids = {row["id"] for row in [*data["items"], *data["profile"]]}
+    if not ids:
+        return True
+    placeholders = ",".join("?" for _ in ids)
+    count = db.execute(
+        f"SELECT count(*) FROM documents d WHERE {WHERE} AND d.id IN ({placeholders})",
+        (*scope.args, *ids),
+    ).fetchone()[0]
+    return count == len(ids)
+
+
+def exchange(db, settings, sender, person, persona, text, vector, extra_facts=()):
     # Recheck the binding after awaiting the embedding provider.
     if not settings.memory_enabled or (
         not sender.private and not settings.memory_group
@@ -294,7 +308,12 @@ def exchange(db, settings, sender, person, persona, text, vector):
         return
     scope = Scope(person, persona, "" if sender.private else sender.umo)
     result = search(
-        db, scope, text, settings.memory_limit, settings.memory_provider, vector
+        db,
+        scope,
+        text,
+        settings.memory_limit * (3 if settings.memory_rerank_provider else 1),
+        settings.memory_provider,
+        vector,
     )
-    write(db, scope, sender, text, settings.memory_provider, vector)
+    write(db, scope, sender, text, settings.memory_provider, vector, extra_facts)
     return result

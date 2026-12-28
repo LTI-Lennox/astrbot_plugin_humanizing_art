@@ -2,12 +2,12 @@
 
 import asyncio
 import json
-import math
 
 from ...core.event_handler import IDENTITY_KEY
 from ...models.identity import Invalid, clean, validate_id
 from ..identity.registry import canonical
-from .store import Scope, exchange, graph_page, memory_page, search
+from .providers import MemoryModels
+from .store import Scope, exchange, graph_page, memory_page, search, valid_recall
 
 MARKER = IDENTITY_KEY + ".memory"
 
@@ -16,21 +16,7 @@ class MemoryService:
     def __init__(self, identity, context, logger):
         self.identity = identity
         self.context = context
-        self.logger = logger
-
-    async def embedding(self, provider, text):
-        if not provider or not text:
-            return None
-        try:
-            model = self.context.get_provider_by_id(provider)
-            values = await asyncio.wait_for(model.get_embedding(text), timeout=5)
-            norm = math.hypot(*values)
-            if 0 < norm < math.inf and len(values) <= 16384:
-                return [v / norm for v in values]
-        except Exception as exc:  # noqa: BLE001 - isolate host/provider errors without logging message content
-            self.logger.debug(f"嵌入调用失败 ({type(exc).__name__})")
-        self.logger.warning("活人术嵌入不可用，本次仅使用本地关键词检索")
-        return None
+        self.models = MemoryModels(context, logger)
 
     async def process(self, event, identity):
         settings = self.identity.settings
@@ -54,17 +40,39 @@ class MemoryService:
         if not isinstance(persona, str) or not persona.strip():
             return
         event.set_extra(MARKER, True)
-        vector = await self.embedding(settings.memory_provider, text)
+        vector, extra_facts = await asyncio.gather(
+            self.models.embedding(settings.memory_provider, text),
+            self.models.extract(settings, text),
+        )
 
         def work(db):
             if self.identity.settings is settings:
                 return exchange(
-                    db, settings, sender, identity.person_id, persona, text, vector
+                    db,
+                    settings,
+                    sender,
+                    identity.person_id,
+                    persona,
+                    text,
+                    vector,
+                    extra_facts,
                 )
 
         data = await self.identity.db.run(work, write=True)
         if not data or self.identity.settings is not settings:
             return
+        if settings.memory_rerank_provider:
+            await self.models.rerank(
+                settings.memory_rerank_provider, text, data, settings.memory_limit
+            )
+            scope = Scope(
+                identity.person_id, persona, "" if sender.private else sender.umo
+            )
+            valid = await self.identity.db.run(
+                lambda db: valid_recall(db, settings, sender, scope, data)
+            )
+            if not valid or self.identity.settings is not settings:
+                return
         items = [i["content"][:300] for i in data["items"]]
         profile = [
             (i["relation"], i["value"], i["created"])
@@ -81,6 +89,8 @@ class MemoryService:
 
     async def action(self, payload):
         action = payload["action"]
+        if action == "memory_models":
+            return self.models.catalog()
         person_id = payload.get("person_id")
         key = (
             None
@@ -91,7 +101,10 @@ class MemoryService:
         settings = self.identity.settings
         vector = None
         if action == "memory_search" and settings.memory_enabled:
-            vector = await self.embedding(settings.memory_provider, query)
+            vector = await self.models.embedding(settings.memory_provider, query)
+        rerank_provider = (
+            settings.memory_rerank_provider if settings.memory_enabled else ""
+        )
 
         def work(db):
             person = canonical(db, key) if key is not None else None
@@ -147,7 +160,7 @@ class MemoryService:
                 db,
                 scope,
                 query,
-                settings.memory_limit,
+                settings.memory_limit * (3 if rerank_provider and query else 1),
                 settings.memory_provider,
                 vector,
                 start,
@@ -163,4 +176,9 @@ class MemoryService:
             )
             return result
 
-        return await self.identity.db.run(work, write=action == "memory_delete")
+        result = await self.identity.db.run(work, write=action == "memory_delete")
+        if action == "memory_search":
+            await self.models.rerank(
+                rerank_provider, query, result, settings.memory_limit
+            )
+        return result

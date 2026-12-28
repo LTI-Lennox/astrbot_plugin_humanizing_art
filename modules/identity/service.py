@@ -26,6 +26,9 @@ class IdentityService:
                 updated = replace(self.settings, **{key: value})
             except ValueError as exc:
                 raise Invalid(str(exc)) from exc
+            memory = getattr(self, "memory", None)
+            if memory:
+                memory.models.validate_setting(key, value)
             try:
                 saved = await self.config.save_config_async({key: value})
             except Exception:
@@ -73,6 +76,7 @@ class IdentityService:
             "memory_delete",
             "memory_list",
             "memory_graph",
+            "memory_models",
         ):
             return await self.memory.action(payload)
         if action == "setting":

@@ -100,6 +100,44 @@ async def check_page(post, plugin_dir, bridge, seed):
                 frame.get_by_role("button", name="长期记忆", exact=True)
             ).to_have_attribute("aria-current", "page")
             await click("记忆设置")
+            models = frame.locator(".model-settings")
+            await expect(models.get_by_text("关闭向量检索", exact=True)).to_be_visible()
+            for index, option in [
+                (0, "Embedding 测试模型 · embed-test"),
+                (1, "Rerank 测试模型 · rerank-test"),
+                (2, "LLM 测试模型 · llm-test"),
+            ]:
+                select = models.locator(".n-base-selection").nth(index)
+                await select.click()
+                await (
+                    frame.get_by_text(option, exact=True)
+                    .filter(visible=True)
+                    .last.click()
+                )
+                await expect(select).to_contain_text(option)
+            fallback = models.locator(".n-base-selection").nth(3)
+            await fallback.click()
+            await (
+                frame.get_by_text("备用测试模型 · backup-test", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
+            await expect(fallback).to_contain_text("备用测试模型 · backup-test")
+            await page.reload()
+            await click("记忆设置")
+            await expect(models.locator(".n-base-selection").nth(1)).to_contain_text(
+                "Rerank 测试模型 · rerank-test"
+            )
+            await expect(fallback).to_contain_text("备用测试模型 · backup-test")
+            for index, off in enumerate(
+                ("关闭向量检索", "保留融合排序", "仅使用本地规则")
+            ):
+                select = models.locator(".n-base-selection").nth(index)
+                await select.click()
+                await (
+                    frame.get_by_text(off, exact=True).filter(visible=True).last.click()
+                )
+                await expect(select).to_contain_text(off)
             await toggle("长期记忆", "true")
             await toggle("群聊记忆", "true")
             await toggle("群聊记忆", "false")

@@ -42,6 +42,9 @@ class MemoryTests(IsolatedAsyncioTestCase):
             self.db, Settings(memory_enabled=True, memory_group=True)
         )
         self.context = Mock()
+        self.context.get_all_providers.return_value = []
+        self.context.get_all_embedding_providers.return_value = []
+        self.context.get_all_rerank_providers.return_value = []
         self.memory = MemoryService(self.ids, self.context, Mock())
         self.ids.memory = self.memory
         self.binding = {"platform": "qq", "uid": "alice"}
@@ -161,7 +164,9 @@ class MemoryTests(IsolatedAsyncioTestCase):
 
     async def test_dense_hybrid_and_fallback(self):
         self.ids.settings = Settings(memory_enabled=True, memory_provider="test")
-        model = self.context.get_provider_by_id.return_value
+        model = Mock()
+        model.meta.return_value = SimpleNamespace(id="test")
+        self.context.get_all_embedding_providers.return_value = [model]
         model.get_embedding = AsyncMock(return_value=[3, 4])
         await self.send("猫咪在阳台")
         self.assertIn("猫咪在阳台", await self.send("宠物在哪里"))
@@ -226,6 +231,57 @@ class MemoryTests(IsolatedAsyncioTestCase):
             }
         )
         self.assertEqual((await self.ids.action(action))["total"], 2)
+
+    async def test_models_only_show_typed_options_and_run_selected_roles(self):
+        def provider(key):
+            model = Mock()
+            model.meta.return_value = SimpleNamespace(id=key)
+            model.get_model.return_value = key + "-model"
+            return model
+
+        reranker, primary, fallback = (
+            provider(key) for key in ("rank", "llm", "backup")
+        )
+        self.context.get_all_rerank_providers.return_value = [reranker]
+        self.context.get_all_providers.return_value = [primary, fallback]
+        self.ids.settings = Settings(
+            memory_enabled=True,
+            memory_limit=1,
+            memory_rerank_provider="rank",
+            memory_llm_provider="llm",
+            memory_llm_fallbacks=["backup"],
+        )
+        catalog = await self.ids.action({"action": "memory_models"})
+        self.assertEqual(catalog["embedding"], [])
+        self.assertEqual(catalog["rerank"], [{"id": "rank", "model": "rank-model"}])
+        with self.assertRaises(Invalid):
+            self.memory.models.validate_setting("memory_provider", "rank")
+        primary.text_chat = AsyncMock(side_effect=TimeoutError)
+        fallback.text_chat = AsyncMock(
+            return_value=SimpleNamespace(
+                completion_text='[{"relation":"喜欢","value":"绿茶"},{"relation":"爱喝","value":"虚构饮料"}]'
+            )
+        )
+        reranker.rerank = AsyncMock(
+            return_value=[
+                SimpleNamespace(index=1, relevance_score=0.9),
+                SimpleNamespace(index=0, relevance_score=0.1),
+            ]
+        )
+        await self.send("平时喝的是绿茶")
+        await self.send("茶叶可以冲泡")
+        primary.text_chat.assert_awaited()
+        fallback.text_chat.assert_awaited()
+        graph = await self.preview(action="memory_graph")
+        self.assertEqual([edge["target"] for edge in graph["items"]], ["绿茶"])
+        result = await self.preview(query="茶")
+        self.assertEqual(result["rerank_status"], "available")
+        self.assertEqual(result["items"][0]["rerank"], 0.9)
+        self.assertEqual(len(result["items"]), 1)
+        reranker.rerank.side_effect = RuntimeError
+        result = await self.preview(query="茶")
+        self.assertEqual(result["rerank_status"], "unavailable")
+        self.assertEqual(len(result["items"]), 1)
 
     async def test_validation(self):
         for value in (False, 0, 21, "2"):

@@ -159,13 +159,17 @@ const switches = [
   ['nickname_check', '昵称检测', '与其他手动档案重名时提醒模型'],
   ['nickname_contains', '包含匹配', '也检查昵称中包含的姓名或别名（至少两字）'],
 ] as const
-async function toggle(key: keyof Records['settings'], value: boolean | number | string) {
+async function toggle(key: keyof Records['settings'], value: boolean | number | string | string[]) {
   if (!data.value || settingBusy.value) return
   settingBusy.value = true
   settingError.value = ''
   try {
-    const expected = { ...data.value.settings }
-    const settings = await call<Records['settings']>('setting', { key, value, expected })
+    const expected = {
+      ...data.value.settings,
+      memory_llm_fallbacks: [...data.value.settings.memory_llm_fallbacks],
+    }
+    const next = Array.isArray(value) ? [...value] : value
+    const settings = await call<Records['settings']>('setting', { key, value: next, expected })
     data.value.settings = settings
     result.value = undefined
     notice.value = '设置已保存'

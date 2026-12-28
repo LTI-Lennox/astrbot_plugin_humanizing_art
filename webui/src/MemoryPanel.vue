@@ -2,21 +2,22 @@
 import { computed, ref, watch } from 'vue'
 import { NSelect, NSwitch } from 'naive-ui'
 import { GitFork, List, Search, Settings as SettingsIcon, Trash2 } from 'lucide-vue-next'
+import MemoryModels from './MemoryModels.vue'
 import { call, message, type Records } from './api'
 
 type Settings = Records['settings']
 type Scope = { persona: string; room: string; total: number }
 type Evidence = { content: string; created: number; origin: string; uid: string }
-type Item = Evidence & { id: number; indexed?: number; score?: number; bm25?: number | null; cosine?: number | null }
+type Item = Evidence & { id: number; indexed?: number; score?: number; bm25?: number | null; cosine?: number | null; rerank?: number | null }
 type ListedItem = Item & { person_id: string; person_name: string; persona: string; room: string }
 type Relation = Evidence & { source_id: number; source: string; relation: string; target_id: number; target: string; evidence_count: number; latest_id: number }
 type Page<T> = { items: T[]; total: number; page: number; size: number }
-type Recall = { items: Item[]; profile: { id: number; relation: string; value: string }[]; limit: number; embedding_status: 'available' | 'disabled' | 'unavailable' }
+type Recall = { items: Item[]; profile: { id: number; relation: string; value: string }[]; limit: number; embedding_status: 'available' | 'disabled' | 'unavailable'; rerank_status: 'available' | 'disabled' | 'unavailable' | 'skipped' }
 
 const props = defineProps<{ settings: Settings; busy: boolean; error: string; records: Records }>()
 const personQuery = defineModel<string>('personQuery', { required: true })
 const emit = defineEmits<{
-  change: [key: keyof Settings, value: string | boolean | number]
+  change: [key: keyof Settings, value: string | boolean | number | string[]]
   page: [page: number]
 }>()
 
@@ -27,9 +28,8 @@ const views = [
   { id: 'settings', label: '记忆设置', icon: SettingsIcon },
 ] as const
 const view = ref<(typeof views)[number]['id']>('list')
-const provider = ref(''), limit = ref(5)
+const limit = ref(5)
 watch(() => props.settings, (settings) => {
-  provider.value = settings.memory_provider
   limit.value = settings.memory_limit
 }, { immediate: true })
 const switches = [['memory_enabled', '长期记忆'], ['memory_group', '群聊记忆']] as const
@@ -169,11 +169,7 @@ async function load(number = 1, deletedItem?: ListedItem) {
           <label>每轮召回条数（1–20）<input type="number" required min="1" max="20" v-model.number="limit"></label>
           <button :disabled="busy || limit===settings.memory_limit">保存条数</button>
         </form>
-        <form @submit.prevent="emit('change','memory_provider',provider)">
-          <label>嵌入模型提供商 ID<input v-model.trim="provider" maxlength="128" placeholder="留空仅使用本地关键词"></label>
-          <p>配置后会向该提供商发送新消息和检索词。旧记录不会自动补算向量。</p>
-          <button :disabled="busy || provider===settings.memory_provider">保存提供商</button>
-        </form>
+        <MemoryModels :settings="settings" :busy="busy" @change="(key, value) => emit('change', key, value)" />
         <div v-if="props.error" class="error">{{props.error}}</div>
     </section>
 
@@ -252,7 +248,10 @@ async function load(number = 1, deletedItem?: ListedItem) {
         </div>
 
         <div v-if="view === 'recall' && recall" class="results">
-          <p>命中 {{ recall.items.length }} 条 · 上限 {{ recall.limit }} · {{ recallMode[recall.embedding_status] }}</p>
+          <p>命中 {{ recall.items.length }} 条 · 上限 {{ recall.limit }} · {{ recallMode[recall.embedding_status] }}
+            <span v-if="recall.rerank_status === 'available'"> · 已重排</span>
+            <span v-else-if="recall.rerank_status === 'unavailable'"> · 重排不可用，保留融合排序</span>
+          </p>
           <details v-if="recall.profile.length" class="recall-profile">
             <summary>查看当前画像</summary>
             <ul>
@@ -270,6 +269,9 @@ async function load(number = 1, deletedItem?: ListedItem) {
                 <dt>RRF 综合分</dt><dd>{{ item.score?.toFixed(6) ?? '—' }}</dd>
                 <dt>关键词 BM25</dt><dd>{{ item.bm25?.toFixed(4) ?? '未命中' }}</dd>
                 <dt>向量余弦相似度</dt><dd>{{ item.cosine?.toFixed(4) ?? '未命中' }}</dd>
+                <template v-if="recall.rerank_status === 'available'">
+                  <dt>Rerank 分数</dt><dd>{{ item.rerank?.toFixed(4) ?? '未评分' }}</dd>
+                </template>
               </dl>
             </details>
           </article>

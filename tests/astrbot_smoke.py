@@ -49,6 +49,20 @@ async def run(host, archive=None, browser=False):
     await db_helper.initialize()
     await sp.initialize()
     ctx = Context(asyncio.Queue(), astrbot_config, db_helper, *([None] * 8))
+
+    def model(provider_id, name):
+        return SimpleNamespace(
+            meta=lambda: SimpleNamespace(id=provider_id), get_model=lambda: name
+        )
+
+    ctx.get_all_embedding_providers = lambda: [
+        model("embed-test", "Embedding 测试模型")
+    ]
+    ctx.get_all_rerank_providers = lambda: [model("rerank-test", "Rerank 测试模型")]
+    ctx.get_all_providers = lambda: [
+        model("llm-test", "LLM 测试模型"),
+        model("backup-test", "备用测试模型"),
+    ]
     mgr = PluginManager(ctx, astrbot_config)
 
     async def post(body, user="tester"):
