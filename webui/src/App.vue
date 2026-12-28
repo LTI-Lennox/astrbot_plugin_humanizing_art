@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CreationPanel from './CreationPanel.vue'
+import AppearancePlanner from './AppearancePlanner.vue'
 import AppearancePanel from './AppearancePanel.vue'
 import SchedulePanel from './SchedulePanel.vue'
 import SoulPanel from './SoulPanel.vue'
@@ -407,8 +408,12 @@ async function save() {
         </section>
         <section v-else-if="activeModule === 'appearance'">
           <div class="intro"><h1>外貌</h1></div>
-          <AppearancePanel v-if="data" :settings="data.settings"
-            :busy="settingBusy || loading" :error="settingError" @change="toggle" />
+          <AppearancePlanner v-if="data" />
+          <details class="appearance-legacy" style="margin-top: 16px">
+            <summary>自拍接口与旧版参考图</summary>
+            <AppearancePanel v-if="data" :settings="data.settings"
+              :busy="settingBusy || loading" :error="settingError" @change="toggle" />
+          </details>
         </section>
         <section v-else-if="activeModule === 'schedule'">
           <div class="intro"><h1>日程</h1></div>

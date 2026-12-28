@@ -102,6 +102,50 @@ async def check_page(post, plugin_dir, bridge, seed, seed_calendar):
             await expect(frame.get_by_text("暂无创作任务。")).to_be_visible()
             await toggle("启用创作", "false")
             await click("外貌")
+            await click("角色卡")
+            from io import BytesIO
+
+            from PIL import Image
+
+            figure = BytesIO()
+            Image.new("RGB", (15, 15), "red").save(figure, "PNG")
+            await frame.get_by_label("素材名称").fill("红色角色卡")
+            for view in ("正面／主图", "侧面", "背面"):
+                await frame.get_by_label(view, exact=True).set_input_files(
+                    {
+                        "name": "body.png",
+                        "mimeType": "image/png",
+                        "buffer": figure.getvalue(),
+                    }
+                )
+            await expect(frame.locator(".views img")).to_have_count(3)
+            await click("保存素材")
+            await expect(frame.get_by_text("素材已保存", exact=True)).to_be_visible()
+            await click("外貌配置")
+            await click("新建配置")
+            await frame.get_by_label("配置名称").fill("测试外貌")
+            await frame.locator(".asset-pickers .n-base-selection").first.click()
+            await (
+                frame.get_by_text("红色角色卡", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
+            await click("保存外貌配置")
+            await expect(
+                frame.get_by_text("外貌配置已保存", exact=True)
+            ).to_be_visible()
+            await click("人格对应")
+            await frame.locator(".planner .n-base-selection").last.click()
+            await (
+                frame.get_by_text("测试外貌", exact=True)
+                .filter(visible=True)
+                .last.click()
+            )
+            await click("保存对应关系")
+            await expect(
+                frame.get_by_text("Bot 默认 · 测试外貌", exact=True)
+            ).to_be_visible()
+            await frame.get_by_text("自拍接口与旧版参考图", exact=True).click()
             await toggle("启用自拍", "true")
             from io import BytesIO
 
@@ -120,6 +164,7 @@ async def check_page(post, plugin_dir, bridge, seed, seed_calendar):
             await click("保存参考形象")
             await expect(frame.get_by_text("参考形象已保存")).to_be_visible()
             await page.reload()
+            await frame.get_by_text("自拍接口与旧版参考图", exact=True).click()
             await expect(frame.get_by_alt_text("参考形象预览")).to_be_visible()
             await toggle("启用自拍", "false")
             await seed_calendar()

@@ -16,7 +16,13 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from astrbot_plugin_humanizing_art.core.config_manager import Settings
 from astrbot_plugin_humanizing_art.core.event_handler import IDENTITY_KEY
-from astrbot_plugin_humanizing_art.models.identity import Identity, Invalid, Sender
+from astrbot_plugin_humanizing_art.models.identity import (
+    Conflict,
+    Identity,
+    Invalid,
+    Sender,
+)
+from astrbot_plugin_humanizing_art.modules.appearance import planner
 from astrbot_plugin_humanizing_art.modules.appearance.service import (
     AppearanceService,
     image_edit,
@@ -529,6 +535,62 @@ class MemoryTests(IsolatedAsyncioTestCase):
         with Image.open(BytesIO(result)) as photo:
             self.assertEqual(photo.size, (12, 12))
             self.assertEqual(photo.format, "JPEG")
+
+    async def test_reusable_appearance_roles_and_outfit_priority(self):
+        self.context.persona_manager.personas_v3 = [{"name": "甲"}, {"name": "乙"}]
+        app = AppearanceService(self.ids, self.context)
+        sample = BytesIO()
+        Image.new("RGB", (16, 16), "red").save(sample, "PNG")
+        encoded = base64.b64encode(sample.getvalue()).decode()
+        ids = {}
+        for kind in ("body", "face", "pose", "outfit"):
+            photos = {"front": encoded}
+            if kind == "body":
+                photos.update(side=encoded, back=encoded)
+            result = await app.planner_action(
+                {
+                    "action": "appearance_asset_save",
+                    "name": kind,
+                    "kind": kind,
+                    "photos": photos,
+                }
+            )
+            ids[kind] = result["id"]
+        profile = await app.planner_action(
+            {"action": "appearance_profile_save", "name": "外貌", **ids}
+        )
+        for persona in ("甲", "乙", ""):
+            await app.planner_action(
+                {
+                    "action": "appearance_bind",
+                    "persona": persona,
+                    "profile": profile["id"],
+                }
+            )
+        for persona in ("甲", "乙", "丙"):
+            images, description = await self.db.run(
+                lambda db, persona=persona: planner.selection(db, persona, False)
+            )
+            self.assertEqual(
+                [label for label, _ in images],
+                [
+                    "角色身材 正面",
+                    "角色身材 侧面",
+                    "角色身材 背面",
+                    "面部 正面",
+                    "动作 正面",
+                    "服装 正面",
+                ],
+            )
+            self.assertIn("服装参考", description)
+            images, _ = await self.db.run(
+                lambda db, persona=persona: planner.selection(db, persona, True)
+            )
+            self.assertEqual(len(images), 5)
+        with self.assertRaises(Conflict):
+            await app.planner_action(
+                {"action": "appearance_asset_delete", "id": ids["body"], "revision": 1}
+            )
 
     async def test_validation(self):
         for value in (False, 0, 21, "2"):

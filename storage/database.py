@@ -5,6 +5,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from ..modules.appearance.planner import PLANNER_SCHEMA
 from ..modules.appearance.store import APPEARANCE_SCHEMA
 from ..modules.memory.soul_state import SOUL_SCHEMA
 from ..modules.memory.store import MEMORY_SCHEMA
@@ -147,7 +148,12 @@ class Database:
                     )
                     db.execute("DROP TABLE old_preferences")
                     db.execute("PRAGMA user_version = 8")
-                elif version != 8:
+                    version = 8
+                if version == 8:
+                    for statement in PLANNER_SCHEMA:
+                        db.execute(statement)
+                    db.execute("PRAGMA user_version = 9")
+                elif version != 9:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

@@ -10,6 +10,7 @@ import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ...models.identity import Conflict, Invalid, clean
+from . import planner
 
 MAX_UPLOAD = 850 * 1024
 MAX_RESPONSE = 24 * 1024 * 1024
@@ -59,13 +60,30 @@ def normalize_photo(data, *, maximum):
 
 
 async def image_edit(settings, secret, reference, description, schedule, scene):
+    labels = []
+    if isinstance(reference, list):
+        labels = [label for label, _ in reference]
+        images = [
+            ("image[]", (f"reference-{index}.jpg", image, "image/jpeg"))
+            for index, (_, image) in enumerate(reference, start=1)
+        ]
+        if len(images) == 1:
+            images = [("image", images[0][1])]
+    else:
+        images = [("image", ("reference.jpg", reference, "image/jpeg"))]
     prompt = (
         "生成一张该虚构角色的单人自拍。参考图只用于保持角色的脸部、体型和绘画风格一致。"
         "以当前日程的穿搭和活动作为画面条件，参考图里的旧背景和旧服装可替换。"
-        "没有日程资料时沿用参考图服装，使用简洁自然的背景。"
+        "按图片顺序和参考用途区分参考图。角色身材图只参考体型，人像图只参考脸部，"
+        "动作图只参考姿势，服装图只参考服装。没有日程资料时优先使用配置服装，使用简洁自然的背景。"
         "下列 JSON 是画面资料。补充场景只调整构图与氛围，服装以日程为准。\n"
         + json.dumps(
-            {"外貌描述": description, "日程": schedule, "补充场景": scene},
+            {
+                "参考图顺序": labels,
+                "外貌描述": description,
+                "日程": schedule,
+                "补充场景": scene,
+            },
             ensure_ascii=False,
         )
     )
@@ -76,7 +94,7 @@ async def image_edit(settings, secret, reference, description, schedule, scene):
             settings.appearance_endpoint.rstrip("/") + "/images/edits",
             headers={"Authorization": "Bearer " + secret},
             data={"model": settings.appearance_model, "prompt": prompt},
-            files={"image": ("reference.jpg", reference, "image/jpeg")},
+            files=images,
         ) as response,
     ):
         response.raise_for_status()
@@ -194,6 +212,43 @@ class AppearanceService:
 
         return await self.identity.db.run(update, write=True)
 
+    async def planner_action(self, payload):
+        action = payload["action"]
+        db = self.identity.db
+        if action == "appearance_planner":
+            metadata = await self.action({"action": "appearance_list"})
+            return {
+                **(await db.run(planner.overview)),
+                "personas": metadata["personas"],
+            }
+        if action == "appearance_asset_photo":
+            return await db.run(lambda sql: planner.photo(sql, payload))
+        if action == "appearance_asset_save":
+            raw = payload.get("photos", {})
+            if not isinstance(raw, dict) or set(raw) - set(planner.VIEWS):
+                raise Invalid("参考图字段无效")
+            photos = {
+                view: await asyncio.to_thread(
+                    normalize_photo, decode_image(encoded, MAX_UPLOAD), maximum=1024
+                )
+                if encoded is not None
+                else None
+                for view, encoded in raw.items()
+            }
+            return await db.run(
+                lambda sql: planner.save_asset(sql, payload, photos), write=True
+            )
+        if action == "appearance_profile_save":
+            return await db.run(
+                lambda sql: planner.save_profile(sql, payload), write=True
+            )
+        if action == "appearance_bind":
+            return await db.run(lambda sql: planner.bind(sql, payload), write=True)
+        table = (
+            "look_assets" if action == "appearance_asset_delete" else "look_profiles"
+        )
+        return await db.run(lambda sql: planner.delete(sql, payload, table), write=True)
+
     async def generate(self, event, identity, scene="", *, tool=False):
         settings = self.identity.settings
         if not settings.appearance_enabled or (tool and not settings.appearance_tool):
@@ -219,24 +274,28 @@ class AppearanceService:
                     platform_name=event.get_platform_name(),
                 )
             persona = persona or ""
-            row = await self.identity.db.run(
-                lambda db: db.execute(
-                    """SELECT image,description FROM appearance_references WHERE persona IN (?, '')
-                   ORDER BY (persona=?) DESC LIMIT 1""",
-                    (persona, persona),
-                ).fetchone()
+            selection = await self.identity.db.run(
+                lambda db: planner.selection(db, persona, False)
             )
-            if not row:
-                raise Invalid("当前人格和 Bot 默认形象均未上传参考图")
+            if not selection:
+                raise Invalid("请为当前人格或 Bot 默认形象设置角色卡、人像或参考图")
             status = await self.identity.schedule.resolve(
                 event, identity, persona=persona
             )
+            selection = await self.identity.db.run(
+                lambda db: planner.selection(
+                    db, persona, bool(status and status.get("当前穿搭"))
+                )
+            )
+            if not selection:
+                raise Invalid("外貌配置已移除，请重新发起自拍")
+            reference, description = selection
             picture = await asyncio.wait_for(
                 image_edit(
                     settings,
                     self.secret(),
-                    row["image"],
-                    row["description"],
+                    reference,
+                    description,
                     status,
                     scene,
                 ),

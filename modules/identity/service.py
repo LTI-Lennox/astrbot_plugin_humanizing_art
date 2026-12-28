@@ -91,6 +91,16 @@ class IdentityService:
             return await self.creation.action(payload)
         if action in ("schedule_list", "schedule_calendar"):
             return await self.schedule.listing(payload)
+        if action in (
+            "appearance_planner",
+            "appearance_asset_photo",
+            "appearance_asset_save",
+            "appearance_asset_delete",
+            "appearance_profile_save",
+            "appearance_profile_delete",
+            "appearance_bind",
+        ):
+            return await self.appearance.planner_action(payload)
         if action == "soul_states":
             return await self.soul.states(payload)
         if action == "setting":

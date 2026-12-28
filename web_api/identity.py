@@ -13,12 +13,13 @@ class IdentityAPI:
             return error_response("请登录 AstrBot 管理面板", status_code=403)
         try:
             size = len(await request.body())
-            if size > 1200 * 1024:
+            if size > 3600 * 1024:
                 return error_response("请求内容过长", status_code=413)
             payload = await request.json()
             if size > 512 * 1024 and (
                 not isinstance(payload, dict)
-                or payload.get("action") != "appearance_save"
+                or payload.get("action")
+                not in ("appearance_save", "appearance_asset_save")
             ):
                 return error_response("请求内容过长", status_code=413)
             if isinstance(payload, dict) and payload.get("action") == "dashboard_page":
