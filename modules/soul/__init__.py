@@ -1,1 +1,1 @@
-"""魂模块预留入口，第一阶段不注册运行时行为。"""
+"""Persona state and group response decisions."""

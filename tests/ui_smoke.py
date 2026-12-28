@@ -90,6 +90,26 @@ async def check_page(post, plugin_dir, bridge, seed):
                 await switch.click()
                 await expect(switch).to_have_attribute("aria-checked", checked)
 
+            await click("魂")
+            await toggle("启用魂模块", "true")
+            await frame.locator(".soul .n-base-selection").first.click()
+            await frame.get_by_text("智能判断", exact=True).last.click()
+            await expect(
+                frame.locator(".soul .n-base-selection").first
+            ).to_contain_text("智能判断")
+            await page.reload()
+            await expect(
+                frame.get_by_role("heading", name="魂", exact=True)
+            ).to_be_visible()
+            await expect(
+                frame.locator(".soul .n-base-selection").first
+            ).to_contain_text("智能判断")
+            for width in (320, 390, 1230):
+                await page.set_viewport_size({"width": width, "height": 810})
+                assert await frame.locator("body").evaluate(
+                    "el=>el.scrollWidth<=innerWidth"
+                ), width
+            await toggle("启用魂模块", "false")
             await click("长期记忆")
             await expect(
                 frame.get_by_role("heading", name="身份档案", exact=True)

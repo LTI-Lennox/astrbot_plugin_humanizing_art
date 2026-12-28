@@ -10,6 +10,7 @@ from .core.event_handler import add_warning, identify
 from .models.identity import Invalid, Sender
 from .modules.identity.service import IdentityService
 from .modules.memory.service import MemoryService
+from .modules.soul.service import SoulService
 from .storage.database import Database
 from .web_api.identity import IdentityAPI
 
@@ -23,6 +24,7 @@ class HumanizingArt(Star):
         self.db = Database(StarTools.get_data_dir(PLUGIN) / "identity.sqlite3")
         self.identity = IdentityService(self.db, Settings.from_config(config), config)
         self.identity.memory = MemoryService(self.identity, context, self.logger)
+        self.identity.soul = SoulService(self.identity, context, self.logger)
         self.api = IdentityAPI(self.identity, self.logger)
 
     async def initialize(self):
@@ -56,12 +58,18 @@ class HumanizingArt(Star):
         """注入身份提醒和当前范围内的历史资料。"""
         identity = await identify(self.identity, event, self.logger)
         add_warning(req, identity)
+        block = None
         try:
             block = await self.identity.memory.process(event, identity)
             if block:
                 req.extra_user_content_parts.append(TextPart(text=block).mark_as_temp())
         except Exception as exc:  # noqa: BLE001 - isolate host/provider errors without logging message content
             self.logger.warning(f"活人术跳过本轮记忆处理 ({type(exc).__name__})")
+
+        try:
+            await self.identity.soul.process(event, req, identity, block)
+        except Exception as exc:  # noqa: BLE001 - keep host response available
+            self.logger.warning(f"活人术跳过本轮魂模块 ({type(exc).__name__})")
 
     @filter.command("活人识别")
     async def whoami(self, event: AstrMessageEvent):

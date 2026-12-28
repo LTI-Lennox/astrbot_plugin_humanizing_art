@@ -1,4 +1,4 @@
-# 活人术 v0.2.2 开发说明
+# 活人术 v0.3.0 开发说明
 
 ## 消息路径
 
@@ -20,7 +20,13 @@
 - `modules/memory/store.py` 定义统一文档表 documents 和索引。用 person_id、persona、room 三列限制可见范围，私聊的 room 为空，群聊取完整 UMO。按时间筛选后进行 FTS5 BM25 和可选的归一化向量余弦检索（阈值 0.45），使用 LivingMemory RRF 融合。向量在范围内逐条比较，适合中小规模记录。
 - 图谱以来源文档关联「本人 → 关系 → 对象」。按当前范围最近 256 条关系提取最多 12 项画像，称呼、住址、心情取最近值，同一偏好以较新证据为准。被更新的旧证据保留在时间列表中。删除文档会清理全文索引、关联边和孤立节点。
 - `webui/src/MemoryPanel.vue` 通过管理接口读取档案下的可用人格和会话，分页查看和删除记忆、查看图谱关系及证据、测试召回并显示各路线得分。管理员可访问全部档案，请限制管理权限。
-- 当前嵌入的是 LivingMemory 的部分组件，不连接另一个插件数据库。没有自动导入、后台 LLM 反思或全量群聊采集。Bot 自身情绪和人格决策属于后续魂模块。
+- 当前嵌入的是 LivingMemory 的部分组件，不连接另一个插件数据库。没有自动导入、后台 LLM 反思或全量群聊采集。
+
+## 魂模块
+
+`modules/soul/service.py` 在请求钩子内分三步处理。前台读取群聊策略和宿主唤醒标记。秘书结合最近状态、当前消息与召回资料判断意图和情绪，可选 LLM 输出限定为布尔值与枚举。助理将枚举映射为固定语气提示，或调用 `stop_event()` 停止当前请求。最终回复仍由 AstrBot 当前人格生成。
+
+`modules/memory/soul_state.py` 在身份数据库中维护最新状态。按身份、人格与完整 UMO 隔离，异步判断前后核对身份绑定和配置。状态最多保留每个组合一行，切换人格后可恢复。WebUI 通过 `soul_states` 分页查看。
 
 ## 构建与测试
 
@@ -43,8 +49,8 @@ pnpm run build
 
 ```sh
 python scripts/package_plugin.py
-python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.2.0.zip
-python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.2.0.zip --browser
+python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.3.0.zip
+python tests/astrbot_smoke.py ../astrbot_plugin_humanizing_art-0.3.0.zip --browser
 ```
 
 集成测试需要 `astrbot==4.30.4`。浏览器测试另需 Playwright 和 Chromium，可通过 `HA_BROWSER` 指定已安装的 Edge 或 Chromium 可执行文件。设置 `HA_SHOTS` 可将浏览器截图保存到指定的现有文件夹。

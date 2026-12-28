@@ -41,7 +41,7 @@ class IdentityAPI:
             )
             return {"page": row["page"] if row else "identity"}
         page = payload["page"]
-        if page not in ("identity", "memory"):
+        if page not in ("identity", "memory", "soul"):
             raise Invalid("未知的功能页面")
         await self.service.db.run(
             lambda db: db.execute(

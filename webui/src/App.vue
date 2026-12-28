@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SoulPanel from './SoulPanel.vue'
 import MemoryPanel from './MemoryPanel.vue'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { NConfigProvider, NModal, NSelect, NSwitch, darkTheme, zhCN } from 'naive-ui'
@@ -8,6 +9,7 @@ import {
   RefreshCw,
   Fingerprint,
   Brain,
+  Heart,
   UserRound,
   UsersRound,
   Link2,
@@ -38,6 +40,7 @@ import {
 const modules = [
   { id: 'identity', label: '身份识别', icon: ShieldCheck },
   { id: 'memory', label: '长期记忆', icon: Brain },
+  { id: 'soul', label: '魂', icon: Heart },
 ] as const
 type Module = (typeof modules)[number]['id']
 const activeModule = ref<Module>()
@@ -386,6 +389,11 @@ async function save() {
             @page="refresh"
           />
           <p v-else-if="!error" role="status" class="empty">正在读取记忆设置…</p>
+        </section>
+        <section v-else-if="activeModule === 'soul'">
+          <div class="intro"><h1>魂</h1></div>
+          <SoulPanel v-if="data" :settings="data.settings" :busy="settingBusy || loading"
+            :error="settingError" @change="toggle" />
         </section>
         <template v-else-if="activeModule === 'identity'">
           <section class="intro">

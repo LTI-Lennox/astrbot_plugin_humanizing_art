@@ -7,6 +7,9 @@ class Settings:
     nickname_check: bool = True
     nickname_contains: bool = False
 
+    soul_enabled: bool = False
+    soul_group_mode: str = "host"
+    soul_provider: str = ""
     memory_enabled: bool = False
     memory_group: bool = False
     memory_limit: int = 5
@@ -24,9 +27,12 @@ class Settings:
             )
             if type(getattr(self, key)) is not type(default):
                 raise ValueError(f"{key} 类型无效")
+        if self.soul_group_mode not in ("host", "smart", "direct", "silent"):
+            raise ValueError("未知群聊策略")
         if not 1 <= self.memory_limit <= 20:
             raise ValueError("召回条数应为 1 到 20")
         for value in (
+            self.soul_provider,
             self.memory_provider,
             self.memory_rerank_provider,
             self.memory_llm_provider,

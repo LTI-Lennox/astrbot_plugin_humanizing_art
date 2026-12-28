@@ -38,9 +38,11 @@ async def run(host, archive=None, browser=False):
     from astrbot.api.provider import ProviderRequest
     from astrbot.api.star import Context
     from astrbot.core import astrbot_config, db_helper, sp
+    from astrbot.core.pipeline.context_utils import call_event_hook
     from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
     from astrbot.core.platform.message_type import MessageType
     from astrbot.core.platform.platform_metadata import PlatformMetadata
+    from astrbot.core.star.star_handler import EventType
     from astrbot.core.star.star_manager import PluginManager
     from astrbot.dashboard.api.plugins import _call_plugin_extension
     from astrbot.dashboard.services.plugin_page_service import PluginPageService
@@ -221,6 +223,45 @@ async def run(host, archive=None, browser=False):
         replies = [r async for r in plugin.whoami(spoof)]
         assert "456" not in replies[0].chain[0].text
         current = (await post({"action": "list"}))["settings"]
+        for key, value in [("soul_enabled", True), ("soul_group_mode", "smart")]:
+            current = await post(
+                {"action": "setting", "key": key, "value": value, "expected": current}
+            )
+            assert current[key] == value
+
+        async def turn(text, persona="A", group="", direct=False):
+            e = event("qqA", "123", "云朵", group)
+            e.message_str = text
+            e.set_extra("_trace_persona_id", persona)
+            e.is_at_or_wake_command = direct
+            req = ProviderRequest(system_prompt="base")
+            stopped = await call_event_hook(e, EventType.OnLLMRequestEvent, req)
+            assert bool(stopped) == e.is_stopped()
+            if stopped:
+                assert not e.get_result().chain
+            return stopped, req.system_prompt
+
+        assert "愉快" in (await turn("谢谢你"))[1]
+        assert "愉快" in (await turn("然后呢"))[1]
+        assert "平静" in (await turn("然后呢", "B"))[1]
+        assert (await turn("路过", group="88"))[0]
+        assert not (await turn("路过", group="88", direct=True))[0]
+        assert (await post({"action": "soul_states"}))["total"] == 3
+        for mode in ("direct", "silent"):
+            current = await post(
+                {
+                    "action": "setting",
+                    "key": "soul_group_mode",
+                    "value": mode,
+                    "expected": current,
+                }
+            )
+            assert (await turn("请问", group="88"))[0]
+            assert (await turn("请问", group="88", direct=True))[0] == (
+                mode == "silent"
+            )
+            assert not (await turn("私聊继续"))[0]
+        print("PASS: soul persona isolation, continuity and group hook cancellation")
         edit = {
             "action": "setting",
             "key": "auto_register",
@@ -236,6 +277,7 @@ async def run(host, archive=None, browser=False):
         ok, err = await mgr.reload(NAME)
         assert ok, err
         assert (await post({"action": "list"}))["settings"]["auto_register"] is False
+        assert (await post({"action": "soul_states"}))["total"] == 3
         assert len(ctx.registered_web_apis) == 1
         assert (
             await post(

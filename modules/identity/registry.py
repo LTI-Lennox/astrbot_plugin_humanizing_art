@@ -12,6 +12,7 @@ from ...models.identity import (
     validate_aliases,
     validate_id,
 )
+from ..memory.soul_state import merge_states
 from .bindings import parse_bindings, replace_bindings
 
 
@@ -130,6 +131,7 @@ def merge(db, payload):
     # Keep old IDs resolvable without a chain, including after repeated merges.
     db.execute("UPDATE redirects SET person_id=? WHERE person_id=?", (target, source))
     db.execute("INSERT INTO redirects VALUES(?,?)", (source, target))
+    merge_states(db, source, target)
     db.execute("UPDATE documents SET person_id=? WHERE person_id=?", (target, source))
     db.execute("DELETE FROM people WHERE person_id=?", (source,))
     return {"person_id": target}

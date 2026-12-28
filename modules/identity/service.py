@@ -79,6 +79,8 @@ class IdentityService:
             "memory_models",
         ):
             return await self.memory.action(payload)
+        if action == "soul_states":
+            return await self.soul.states(payload)
         if action == "setting":
             return await self.change_setting(
                 payload.get("key"), payload.get("value"), payload.get("expected")

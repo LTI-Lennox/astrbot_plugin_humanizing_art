@@ -15,7 +15,7 @@ export type Records = {
   bindings: number
   page: number
   size: number
-  settings: { auto_register: boolean; nickname_check: boolean; nickname_contains: boolean; memory_enabled: boolean; memory_group: boolean; memory_limit: number; memory_provider: string; memory_rerank_provider: string; memory_llm_provider: string; memory_llm_fallbacks: string[] }
+  settings: { soul_enabled: boolean; soul_group_mode: string; soul_provider: string; auto_register: boolean; nickname_check: boolean; nickname_contains: boolean; memory_enabled: boolean; memory_group: boolean; memory_limit: number; memory_provider: string; memory_rerank_provider: string; memory_llm_provider: string; memory_llm_fallbacks: string[] }
 }
 export type Match = { person_id: string | null; match: string; warning: string; uid?: string }
 type Context = { isDark?: boolean }

@@ -12,6 +12,10 @@ from astrbot_plugin_humanizing_art.core.event_handler import IDENTITY_KEY
 from astrbot_plugin_humanizing_art.models.identity import Identity, Invalid, Sender
 from astrbot_plugin_humanizing_art.modules.identity.service import IdentityService
 from astrbot_plugin_humanizing_art.modules.memory.service import MemoryService
+from astrbot_plugin_humanizing_art.modules.soul.service import (
+    SoulService,
+    local_decision,
+)
 from astrbot_plugin_humanizing_art.storage.database import _SCHEMA, Database
 
 
@@ -282,6 +286,55 @@ class MemoryTests(IsolatedAsyncioTestCase):
         result = await self.preview(query="茶")
         self.assertEqual(result["rerank_status"], "unavailable")
         self.assertEqual(len(result["items"]), 1)
+
+    async def test_soul_state_and_model_fallback(self):
+        self.ids.settings = Settings(
+            soul_enabled=True, soul_group_mode="smart", soul_provider="model"
+        )
+        soul = SoulService(self.ids, self.context, Mock())
+        provider = Mock()
+        provider.meta.return_value = SimpleNamespace(id="model")
+        provider.text_chat = AsyncMock(
+            return_value=SimpleNamespace(
+                completion_text='{"reply":false,"mood":"好奇","intent":"闲聊"}'
+            )
+        )
+        self.context.get_all_providers.return_value = [provider]
+        sender = source(group="room")
+        who = await self.ids.resolve(sender)
+
+        async def turn(text):
+            extra = {IDENTITY_KEY + ".sender": sender, "_trace_persona_id": "A"}
+            event = SimpleNamespace(
+                message_str=text,
+                get_extra=extra.get,
+                set_extra=extra.__setitem__,
+                get_group_id=lambda: "room",
+                is_at_or_wake_command=False,
+                stop_event=Mock(),
+            )
+            req = SimpleNamespace(system_prompt="base")
+            await soul.process(event, req, who, "可见资料")
+            await soul.process(event, req, who, "可见资料")
+            return event.stop_event.called, req.system_prompt
+
+        self.assertEqual(await turn("在吗"), (True, "base"))
+        provider.text_chat.assert_awaited_once()
+        self.assertIn("可见资料", provider.text_chat.call_args.kwargs["prompt"])
+        provider.text_chat.side_effect = TimeoutError
+        self.assertIn("关切", (await turn("我很难过"))[1])
+        await self.db.close()
+        await self.db.open()
+        self.assertEqual((await soul.states({}))["items"][0]["mood"], "关切")
+        await self.ids.action({"action": "delete", "person_id": "alice", "revision": 1})
+        self.assertEqual((await soul.states({}))["total"], 0)
+
+    async def test_soul_decision_uses_memory_and_time(self):
+        old = {"mood": "愉快", "updated": 1, "decision": "回复"}
+        self.assertEqual(
+            local_decision("接着上次", old, True, 2000), (True, "平静", "共鸣")
+        )
+        self.assertFalse(local_decision("接着上次", old, False, 2000)[0])
 
     async def test_validation(self):
         for value in (False, 0, 21, "2"):

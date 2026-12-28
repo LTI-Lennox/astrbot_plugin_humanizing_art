@@ -58,5 +58,29 @@
     "type": "list",
     "default": [],
     "hint": "主 LLM 调用失败时按顺序尝试，在活人术管理页选模型。"
+  },
+  "soul_enabled": {
+    "description": "启用魂模块",
+    "type": "bool",
+    "default": false
+  },
+  "soul_group_mode": {
+    "description": "群聊回复策略",
+    "type": "string",
+    "options": [
+      "host",
+      "smart",
+      "direct",
+      "silent"
+    ],
+    "default": "host",
+    "hint": "跟随宿主、智能判断、仅明确唤醒、群聊静默"
+  },
+  "soul_provider": {
+    "description": "魂模块决策 LLM",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "hint": "留空使用本地规则"
   }
 }
