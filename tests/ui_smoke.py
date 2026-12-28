@@ -109,6 +109,22 @@ async def check_page(post, plugin_dir, bridge, seed):
                 assert await frame.locator("body").evaluate(
                     "el=>el.scrollWidth<=innerWidth"
                 ), width
+            cooldown = frame.get_by_role("spinbutton", name="智能接话冷却（秒）")
+            await cooldown.fill("30")
+            await (
+                cooldown.locator("xpath=../..")
+                .get_by_role("button", name="保存")
+                .click()
+            )
+            await expect(frame.get_by_text("设置已保存", exact=True)).to_be_visible()
+            await page.reload()
+            await expect(cooldown).to_have_value("30")
+            await cooldown.fill("0")
+            await (
+                cooldown.locator("xpath=../..")
+                .get_by_role("button", name="保存")
+                .click()
+            )
             await toggle("启用魂模块", "false")
             await click("长期记忆")
             await expect(

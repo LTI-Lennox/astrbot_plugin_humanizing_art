@@ -13,6 +13,7 @@ GETTERS = {
 }
 SETTING_KINDS = {
     "soul_provider": "llm",
+    "soul_fallbacks": "llm",
     "memory_provider": "embedding",
     "memory_rerank_provider": "rerank",
     "memory_llm_provider": "llm",

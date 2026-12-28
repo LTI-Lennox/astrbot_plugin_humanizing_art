@@ -247,6 +247,20 @@ async def run(host, archive=None, browser=False):
         assert (await turn("路过", group="88"))[0]
         assert not (await turn("路过", group="88", direct=True))[0]
         assert (await post({"action": "soul_states"}))["total"] == 3
+        for key, value in [
+            ("soul_cooldown", 60),
+            ("soul_wake_words", "小助手"),
+            ("soul_quiet_words", "先听着"),
+            ("soul_detail_chars", 120),
+        ]:
+            current = await post(
+                {"action": "setting", "key": key, "value": value, "expected": current}
+            )
+            assert current[key] == value
+        assert (await turn("请问", group="88"))[0]
+        stopped, prompt = await turn("小助手请问", group="88")
+        assert not stopped and "120 字" in prompt
+        assert (await turn("先听着", group="88", direct=True))[0]
         for mode in ("direct", "silent"):
             current = await post(
                 {

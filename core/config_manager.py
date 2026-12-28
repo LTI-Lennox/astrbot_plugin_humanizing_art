@@ -1,5 +1,24 @@
 from dataclasses import MISSING, dataclass, field
 
+SOUL_RANGES = {
+    "soul_cooldown": (0, 3600),
+    "soul_followup": (0, 86400),
+    "soul_mood_ttl": (0, 86400),
+    "soul_reply_chars": (0, 4000),
+    "soul_detail_chars": (0, 8000),
+    "soul_memory_chars": (0, 6000),
+    "soul_timeout": (1, 60),
+}
+SOUL_TEXT_FIELDS = (
+    "soul_wake_words",
+    "soul_quiet_words",
+    "soul_origins",
+    "soul_ignore_senders",
+    "soul_detail_words",
+    "soul_guidance",
+    "soul_style",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -10,6 +29,24 @@ class Settings:
     soul_enabled: bool = False
     soul_group_mode: str = "host"
     soul_provider: str = ""
+    soul_private: bool = True
+    soul_direct_reply: bool = True
+    soul_allow_casual: bool = True
+    soul_wake_words: str = ""
+    soul_quiet_words: str = ""
+    soul_origins: str = ""
+    soul_ignore_senders: str = ""
+    soul_cooldown: int = 0
+    soul_followup: int = 120
+    soul_mood_ttl: int = 1800
+    soul_reply_chars: int = 0
+    soul_detail_chars: int = 0
+    soul_detail_words: str = ""
+    soul_memory_chars: int = 3000
+    soul_timeout: int = 5
+    soul_fallbacks: list[str] = field(default_factory=list)
+    soul_guidance: str = ""
+    soul_style: str = ""
     memory_enabled: bool = False
     memory_group: bool = False
     memory_limit: int = 5
@@ -29,10 +66,20 @@ class Settings:
                 raise ValueError(f"{key} 类型无效")
         if self.soul_group_mode not in ("host", "smart", "direct", "silent"):
             raise ValueError("未知群聊策略")
+        for key, (minimum, maximum) in SOUL_RANGES.items():
+            if not minimum <= getattr(self, key) <= maximum:
+                raise ValueError(f"{key} 应在 {minimum} 至 {maximum} 之间")
+        for key in SOUL_TEXT_FIELDS:
+            value = getattr(self, key)
+            if len(value) > 2000 or any(
+                ord(char) < 32 and char not in "\r\n\t" for char in value
+            ):
+                raise ValueError(f"{key} 最多 2000 个普通文本字符")
         if not 1 <= self.memory_limit <= 20:
             raise ValueError("召回条数应为 1 到 20")
         for value in (
             self.soul_provider,
+            *self.soul_fallbacks,
             self.memory_provider,
             self.memory_rerank_provider,
             self.memory_llm_provider,
@@ -40,14 +87,18 @@ class Settings:
         ):
             if not isinstance(value, str) or len(value) > 128 or value.strip() != value:
                 raise ValueError("请检查模型提供商 ID")
-        fallbacks = self.memory_llm_fallbacks
+        self.validate_fallbacks(self.memory_llm_provider, self.memory_llm_fallbacks)
+        self.validate_fallbacks(self.soul_provider, self.soul_fallbacks)
+
+    @staticmethod
+    def validate_fallbacks(primary, fallbacks):
         if (
             len(fallbacks) > 3
             or "" in fallbacks
             or len(set(fallbacks)) != len(fallbacks)
         ):
             raise ValueError("备用 LLM 最多三个，且不能重复或留空")
-        if self.memory_llm_provider in fallbacks:
+        if primary in fallbacks:
             raise ValueError("主 LLM 不能同时作为备用模型")
 
     @classmethod

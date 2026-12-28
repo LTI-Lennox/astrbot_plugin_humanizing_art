@@ -92,7 +92,16 @@ class Database:
                     )
                     db.execute("DROP TABLE old_preferences")
                     db.execute("PRAGMA user_version = 4")
-                elif version != 4:
+                    version = 4
+                if version == 4:
+                    db.execute(
+                        "ALTER TABLE soul_states ADD COLUMN last_reply INTEGER NOT NULL DEFAULT 0"
+                    )
+                    db.execute(
+                        "UPDATE soul_states SET last_reply=updated WHERE decision='回复'"
+                    )
+                    db.execute("PRAGMA user_version = 5")
+                elif version != 5:
                     raise RuntimeError("身份数据库来自更高版本，请先升级活人术")
                 db.commit()
             except BaseException:

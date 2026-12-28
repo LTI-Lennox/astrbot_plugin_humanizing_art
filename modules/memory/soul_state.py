@@ -12,11 +12,11 @@ SOUL_SCHEMA = """CREATE TABLE soul_states(
 def merge_states(db, source, target):
     db.execute(
         """INSERT INTO soul_states
-        SELECT ?,persona,origin,mood,intent,style,decision,updated
+        SELECT ?,persona,origin,mood,intent,style,decision,updated,last_reply
         FROM soul_states WHERE person_id=?
         ON CONFLICT(person_id,persona,origin) DO UPDATE SET
         mood=excluded.mood,intent=excluded.intent,style=excluded.style,
-        decision=excluded.decision,updated=excluded.updated
+        decision=excluded.decision,updated=excluded.updated,last_reply=max(soul_states.last_reply,excluded.last_reply)
         WHERE excluded.updated > soul_states.updated""",
         (target, source),
     )
@@ -24,7 +24,7 @@ def merge_states(db, source, target):
 
 def read(db, key):
     row = db.execute(
-        """SELECT mood,intent,style,decision,updated FROM soul_states
+        """SELECT mood,intent,style,decision,updated,last_reply FROM soul_states
         WHERE person_id=? AND persona=? AND origin=?""",
         key,
     ).fetchone()
@@ -33,10 +33,10 @@ def read(db, key):
 
 def save(db, key, state):
     db.execute(
-        """INSERT INTO soul_states VALUES(?,?,?,?,?,?,?,?)
+        """INSERT INTO soul_states VALUES(?,?,?,?,?,?,?,?,?)
         ON CONFLICT(person_id,persona,origin) DO UPDATE SET
         mood=excluded.mood,intent=excluded.intent,style=excluded.style,
-        decision=excluded.decision,updated=excluded.updated""",
+        decision=excluded.decision,updated=excluded.updated,last_reply=max(soul_states.last_reply,excluded.last_reply)""",
         (
             *key,
             state["mood"],
@@ -44,6 +44,7 @@ def save(db, key, state):
             state["style"],
             state["decision"],
             state["updated"],
+            state["last_reply"],
         ),
     )
 

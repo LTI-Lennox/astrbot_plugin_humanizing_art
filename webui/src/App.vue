@@ -170,6 +170,7 @@ async function toggle(key: keyof Records['settings'], value: boolean | number | 
     const expected = {
       ...data.value.settings,
       memory_llm_fallbacks: [...data.value.settings.memory_llm_fallbacks],
+      soul_fallbacks: [...data.value.settings.soul_fallbacks],
     }
     const next = Array.isArray(value) ? [...value] : value
     const settings = await call<Records['settings']>('setting', { key, value: next, expected })

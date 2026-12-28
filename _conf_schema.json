@@ -82,5 +82,113 @@
     "default": "",
     "_special": "select_provider",
     "hint": "留空使用本地规则"
+  },
+  "soul_private": {
+    "description": "私聊启用",
+    "type": "bool",
+    "default": true,
+    "hint": "对私聊应用魂模块"
+  },
+  "soul_direct_reply": {
+    "description": "明确唤醒优先回复",
+    "type": "bool",
+    "default": true,
+    "hint": "智能判断时，明确唤醒可跳过秘书的沉默决定"
+  },
+  "soul_allow_casual": {
+    "description": "允许未提问时接话",
+    "type": "bool",
+    "default": true,
+    "hint": "智能判断允许回应分享和延续对话"
+  },
+  "soul_wake_words": {
+    "description": "补充唤醒词",
+    "type": "string",
+    "default": "",
+    "hint": "每行一项，匹配发言开头"
+  },
+  "soul_quiet_words": {
+    "description": "本轮静默词",
+    "type": "string",
+    "default": "",
+    "hint": "每行一项，匹配发言开头。优先于明确唤醒"
+  },
+  "soul_origins": {
+    "description": "生效会话白名单",
+    "type": "string",
+    "default": "",
+    "hint": "每行填写一个完整 UMO，留空适用于所有会话"
+  },
+  "soul_ignore_senders": {
+    "description": "忽略发言人",
+    "type": "string",
+    "default": "",
+    "hint": "每行填写平台实例:UID，仅用于群聊。有匹配时跳过魂判断并停止本轮回复"
+  },
+  "soul_cooldown": {
+    "description": "回复冷却",
+    "type": "int",
+    "default": 0,
+    "hint": "秒。0 关闭，智能判断模式下限制未明确唤醒的接话"
+  },
+  "soul_followup": {
+    "description": "陪聊窗口",
+    "type": "int",
+    "default": 120,
+    "hint": "秒。0 关闭，智能判断时延续同一会话"
+  },
+  "soul_mood_ttl": {
+    "description": "情绪保留",
+    "type": "int",
+    "default": 1800,
+    "hint": "秒。0 关闭跨轮情绪延续"
+  },
+  "soul_reply_chars": {
+    "description": "日常回复建议字数",
+    "type": "int",
+    "default": 0,
+    "hint": "0 由宿主决定，非零时加入回复指导"
+  },
+  "soul_detail_chars": {
+    "description": "详细回复建议字数",
+    "type": "int",
+    "default": 0,
+    "hint": "0 由宿主决定，适用于提问或详细回复关键词命中"
+  },
+  "soul_detail_words": {
+    "description": "详细回复关键词",
+    "type": "string",
+    "default": "",
+    "hint": "每行一项，命中后采用详细回复字数"
+  },
+  "soul_memory_chars": {
+    "description": "决策可见记忆长度",
+    "type": "int",
+    "default": 3000,
+    "hint": "字符。0 关闭向决策模型传递记忆"
+  },
+  "soul_timeout": {
+    "description": "秘书模型超时",
+    "type": "int",
+    "default": 5,
+    "hint": "单模型秒数"
+  },
+  "soul_fallbacks": {
+    "description": "备用秘书模型",
+    "type": "list",
+    "default": [],
+    "hint": "按顺序尝试，最多三个"
+  },
+  "soul_guidance": {
+    "description": "秘书判断补充规则",
+    "type": "string",
+    "default": "",
+    "hint": "附加给秘书模型的规则，保留固定结构输出"
+  },
+  "soul_style": {
+    "description": "回复风格补充",
+    "type": "string",
+    "default": "",
+    "hint": "附加到宿主当前人格的回复指导"
   }
 }
